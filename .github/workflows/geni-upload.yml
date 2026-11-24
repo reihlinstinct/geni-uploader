@@ -121,10 +121,10 @@ jobs:
               DOCKER_ARGS+=(-e GENI_VISUAL_PLAN=/run/plan-report/visual.json)
             fi
             if [ "$MODE" = "selftest" ]; then
+              # Inert: synthetic sentinel manifest + fake asset, loopback-only
               # API base (the loader refuses non-loopback overrides with
               # GENI_UPLOAD_E2E=1), dummy token. Connection to 127.0.0.1:9 is
               # refused by construction, so this always exercises the ERROR
-              # path; a run that exits 0 here is itself a failure signal.
               mkdir -p "$RUNNER_TEMP/selftest" || exit 24
               printf 'ZZSENTINEL fake asset bytes\n' > "$RUNNER_TEMP/selftest/asset.jpg" || exit 25
               cat > "$RUNNER_TEMP/selftest/manifest.yaml" <<'SELFTESTEOF' || exit 26
