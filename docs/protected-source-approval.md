@@ -169,7 +169,7 @@ credential fallback, privileged writer or new account permission is introduced.
 The operator verifies current metadata and alias absence before both dispatches.
 
 The fixed plan entry point refuses write-mode/confirmation/prior-proof overrides
-and ambient GENI_UPLOAD_* flags. It validates the normal exact actor/master/SHA/
+and ambient uploader action flags (the GENI plus UPLOAD prefix). It validates the normal exact actor/master/SHA/
 package envelope and reads environment protection metadata only, not a deployment
 approval for PLAN. It requires the same strict primary readiness and live owner
 binding as RUN. Only literal plan argv is sent to the pinned container, without
