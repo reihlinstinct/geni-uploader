@@ -217,5 +217,7 @@ mode always writes a custody attestation (pinned-primary-custody-v1,
 credential_storage_only:true, upload_ready:false), whether or not the
 unknown-merge opt-in is set and whatever the observed merge status. It never
 yields a legacy unattested bundle, so reconnecting always revokes readiness. Deploying this opt-in requires the owner's
-explicit approval for upload readiness; every run remains the owner's own
-dispatch.
+explicit approval for upload readiness. Source execution is either the owner's
+own dispatch or the separately reviewed protected-source route: automation
+starts the prepared operation and the owner approves its deployment. PLAN
+approval never approves RUN; the readiness flag alone authorizes neither.
