@@ -2,7 +2,7 @@
 
 For an already approved package, two fixed-input workflows run the protected
 upload without any dispatch fields: "Geni upload - PLAN, approved package
-(one click)" (mode plan, no writes) and "Geni upload - RUN, approved package
+(one click)" (mode plan, no Geni source writes) and "Geni upload - RUN, approved package
 (one click = approval)" (mode run, uploads). They take no inputs, call
 `geni-upload.yml` with fixed values, and keep its gate: a workflow_dispatch
 event with the actor controls described below. The maintainer may dispatch PLAN only, as detailed below.
@@ -33,3 +33,10 @@ review, both actor fields matching, master and first attempt. The user-only RUN
 wrapper is unchanged. No preparation click is requested from the user. A successful
 plan is evidence about the staged package and existing-source state, not approval
 to upload. The user still starts the final RUN after seeing the reviewed plan.
+
+PLAN is not write-free: the existing always-step commits age-encrypted run logs
+to the selected private repository, including failed or partial preparation logs.
+This audit persistence is retained. It neither uploads sources to Geni nor grants
+upload approval. The private log commit advances the selected branch; the expected
+source SHA must be reconciled against that audit-only change before a later run,
+without silently changing the reviewed package or its expected-SHA setting.

@@ -1,4 +1,4 @@
-# Fixed-input wrapper: the user or maintainer runs the PLAN (no writes) on the already approved
+# Fixed-input wrapper: the user or maintainer runs the PLAN (no Geni writes) on the already approved
 # package. It carries no inputs and cannot choose another mode. The called
 # workflow keeps its own gate (workflow_dispatch event, actor and triggering
 # actor controls); only the fixed no-write plan permits the maintainer.
