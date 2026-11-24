@@ -28,6 +28,9 @@ GATE_PARTS = ["github.repository == 'reihlinstinct/geni-uploader'",
 MODES = ['plan', 'run', 'details-plan', 'details-repair', 'selftest', 'whoami',
          'contrast', 'guidmap', 'pguid', 'listing-shape']
 
+EXPECTED_PLAN = "github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && ((github.actor == 'reihl' && github.triggering_actor == 'reihl') || (github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct'))"
+EXPECTED_CALLEE = "github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && ((github.actor == 'reihl' && github.triggering_actor == 'reihl') || (github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && inputs.mode == 'plan' && inputs.confirm == '' && inputs.visual_review == false))"
+
 
 def load():
     return {n: (WF / n).read_text(encoding='utf-8') for n in [CALLEE, *WRAPPERS]}
@@ -41,7 +44,7 @@ def gate_line(text):
 def violations(files):
     out = []
     callee = files[CALLEE]
-    if gate_line(callee) != ' && '.join(GATE_PARTS):
+    if gate_line(callee) != EXPECTED_CALLEE:
         out.append('callee gate incomplete')
     if 'Validate mode and confirm' not in callee:
         out.append('callee mode validation missing')
@@ -57,7 +60,8 @@ def violations(files):
         on = w.split('on:', 1)[1].split('permissions:', 1)[0]
         if on.strip() != 'workflow_dispatch:':
             out.append(f'{wname}: has inputs or extra triggers')
-        if gate_line(w) != ' && '.join(GATE_PARTS):
+        expected = EXPECTED_PLAN if mode == 'plan' else ' && '.join(GATE_PARTS)
+        if gate_line(w) != expected:
             out.append(f'{wname}: gate incomplete')
         if f'      mode: {mode}\n' not in w:
             out.append(f'{wname}: mode not fixed to {mode}')
@@ -85,7 +89,7 @@ def mutated(name, old, new):
 
 
 def test_dropping_actor_clause_from_callee_is_caught():
-    assert mutated(CALLEE, " && github.actor == 'reihl'", '')
+    assert mutated(CALLEE, "github.actor == 'reihl' && ", '')
 
 
 def test_dropping_ref_clause_from_each_file_is_caught():
@@ -129,7 +133,7 @@ def test_removing_mode_validation_or_a_secret_declaration_is_caught():
 
 def test_extra_or_true_in_each_gate_is_caught():
     for name in (CALLEE, *WRAPPERS):
-        assert mutated(name, 'github.run_attempt == 1 }}', 'github.run_attempt == 1 || true }}')
+        assert mutated(name, ' }}', ' || true }}')
 
 
 def validation_script():
@@ -154,3 +158,36 @@ def test_executed_allowlist_rejects_invalid_inputs(mode, confirm):
                             env={**os.environ, 'MODE': mode, 'CONFIRM': confirm},
                             capture_output=True, check=False)
     assert result.returncode != 0
+
+
+def verdict(expression, actor='reihlinstinct', triggering_actor='reihlinstinct',
+            mode='plan', confirm='', visual=False, ref='refs/heads/master',
+            attempt=1, event='workflow_dispatch', repository='reihlinstinct/geni-uploader'):
+    values = {'github.repository': repository, 'github.event_name': event,
+              'github.actor': actor, 'github.triggering_actor': triggering_actor,
+              'github.ref': ref, 'github.run_attempt': attempt,
+              'inputs.mode': mode, 'inputs.confirm': confirm, 'inputs.visual_review': visual}
+    for name in sorted(values, key=len, reverse=True):
+        expression = expression.replace(name, repr(values[name]))
+    expression = expression.replace('&&', ' and ').replace('||', ' or ').replace('false', 'False')
+    return eval(expression, {'__builtins__': {}}, {})
+
+
+@pytest.mark.parametrize('mode', MODES)
+@pytest.mark.parametrize('actor', ['reihl', 'reihlinstinct', 'ZZ-other'])
+def test_actual_callee_actor_mode_matrix(mode, actor):
+    allowed = actor == 'reihl' or (actor == 'reihlinstinct' and mode == 'plan')
+    assert verdict(gate_line(load()[CALLEE]), actor=actor, triggering_actor=actor,
+                   mode=mode) is allowed
+
+
+@pytest.mark.parametrize('change', [{'confirm': 'YES'}, {'visual': True},
+    {'triggering_actor': 'reihl'}, {'ref': 'refs/heads/ZZ'}, {'attempt': 2},
+    {'event': 'push'}, {'repository': 'ZZ/ZZ'}])
+def test_assistant_plan_refuses_any_changed_envelope(change):
+    assert not verdict(gate_line(load()[CALLEE]), **change)
+
+
+def test_assistant_never_passes_run_wrapper():
+    assert not verdict(gate_line(load()['geni-upload-run-approved.yml']))
+    assert verdict(gate_line(load()['geni-upload-plan-approved.yml']))

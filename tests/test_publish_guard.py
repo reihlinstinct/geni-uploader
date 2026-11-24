@@ -21,4 +21,8 @@ def test_publish_is_manual_explicit_actors_only():
     apply_guard = yaml.load(apply, Loader=yaml.BaseLoader)['jobs']['upload']['if']
     assert "github.actor == 'reihl'" in apply_guard
     assert "github.triggering_actor == 'reihl'" in apply_guard
-    assert "github.actor == 'reihlinstinct'" not in apply_guard
+    # Maintainer preparation is distinct from human-only upload authority.
+    from tests.test_one_click_wrappers import verdict
+    assert verdict(apply_guard.removeprefix('${{ ').removesuffix(' }}'), mode='plan')
+    for mode in ('run', 'details-repair'):
+        assert not verdict(apply_guard.removeprefix('${{ ').removesuffix(' }}'), mode=mode)
