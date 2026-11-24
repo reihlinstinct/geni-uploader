@@ -127,3 +127,10 @@ Full suite green; mutant fixtures demonstrate detection; the personas
 checksum-failure test proves the ID values cannot validate; independent
 review at the exact head. No live Geni effect. No real personal data appears
 in any file, issue or PR text produced by this work.
+
+The forbidden list matches case-insensitively, with no minimum entry length.
+Paths of every tracked file are checked, including binary and synthetic files;
+text checks retain the pattern scanner's text-file filters. Matching paths are
+redacted in logs. The job prints an explicit evaluated result when the list is
+populated. Missing values fail closed in same-repository PRs and pushes; fork PRs
+may skip with a notice and must be checked in the trusted repository before merge.
