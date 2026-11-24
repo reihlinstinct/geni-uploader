@@ -5,11 +5,12 @@ model, not a credential substitution in the existing secondary workflow. No live
 run, environment provisioning, OAuth, custody promotion or secret migration is
 part of this change. Development and merge are not approval to create people.
 
-The primary bundle must be the exact finalized primary upload-ready form with
-its owner equal to the private config. Custody-only, secondary, pending, wrong
-owner or malformed input stops before private source access or vendor creation.
-The consumer does not change the bundle. Its token's provider write scope remains
-UNPROVED. Real read-only versus read+write OAuth links remain separate work.
+By default the primary bundle must be the exact finalized primary upload-ready
+form with its owner equal to the private config. The separately bound existing
+primary permission described below also admits finalized primary custody, without
+changing that historical attestation. Secondary, pending, wrong-owner or malformed
+input stops before private source access or vendor creation. Provider write scope
+remains UNPROVED. Real read-only versus read+write OAuth links remain separate work.
 
 A distinct `primary-household-create` environment must be separately configured
 and live-verified: sole human reviewer, no self-review or admin bypass, custom
@@ -57,3 +58,35 @@ is CREATE_APPROVED_PRIMARY_HOUSEHOLD. PRIMARY_CREATE_DEBUG is1ortrue.
 PRIMARY_CREATE_OUTPUT_DIR is a fresh absolute encrypted-evidence directory.
 PRIMARY_CREATE_TREE_PAT is the private evidence writer, not a Geni token.
 These are fixed workflow bindings, not caller-selected credential destinations.
+
+
+## Exact existing-primary permission (#892)
+
+A user may explicitly authorize the already stored primary credential for an
+exact household package without repeating OAuth. This is a new consumer-only
+admission branch, not an attestation promotion or a provider-scope claim.
+Historical custody attestation is preserved unchanged in every receipt. Old
+upload consumers still reject custody-only credentials. Secondary, legacy,
+pending, contradictory and wrong-owner bundles remain refused.
+
+The optional private config field `existing_primary_permission` has exactly
+schema1, kind `existing-primary-exact-household-v1`, owner, plan_sha256,
+executor_sha, expires_at and source_message_id. Owner/plan/expiry must equal the
+outer config. Executor must equal the live run SHA. The source message reference
+records the original authenticated user permission; it is provenance, not a
+cryptographic proof of authorship or of approval of the eventual package.
+Operators must recover and verify that original permission, separately present
+the exact plan and risks, and obtain exact package approval before dispatch.
+The protected sole-human deployment approval remains separately mandatory.
+
+The workflow binds PRIMARY_CREATE_EXISTING_CONFIRM from its optional
+existing_primary_confirm input. The value must be exactly
+USE_EXISTING_PRIMARY_FOR_EXACT_PACKAGE when this field exists, and empty when
+it does not. The entire private config hash binds this permission, while the
+plan hash binds the immutable source. Missing/mismatched confirmation, owner,
+plan, executor or expiry fails before private source access. No bundle/secret is
+rewritten by this path. Ready-only behavior is unchanged without the field.
+Live owner checks, unknown-merge and hidden-duplicate risk decisions, graph and
+boundary-edge checks, consumption markers, no-retry receipts and post-create
+proofs remain unchanged. The code does not independently prove provider write
+scope, does not refresh and does not fall back to another credential.

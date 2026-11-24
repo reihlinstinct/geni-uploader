@@ -39,7 +39,7 @@ ENTRY_POINTS = {
 # Environment variable -> designated docs that must mention it.
 ENV_DOCS = {
     **{key: ['docs/primary-household-create.md'] for key in (
-        'PRIMARY_CREATE_CONFIG_JSON', 'PRIMARY_CREATE_CONFIG_SHA256', 'PRIMARY_CREATE_CONFIRM',
+        'PRIMARY_CREATE_EXISTING_CONFIRM', 'PRIMARY_CREATE_CONFIG_JSON', 'PRIMARY_CREATE_CONFIG_SHA256', 'PRIMARY_CREATE_CONFIRM',
         'PRIMARY_CREATE_DEBUG', 'PRIMARY_CREATE_EXECUTOR_SHA', 'PRIMARY_CREATE_OUTPUT_DIR',
         'PRIMARY_CREATE_TREE_PAT')},
     'PRIVATE_REPO_URL': ['docs/private-source-preflight.md'],

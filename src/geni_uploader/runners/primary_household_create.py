@@ -17,23 +17,58 @@ from geni_uploader.runners.geni_protected_household_create import (
     ScopedVendor,
     Store,
     canonical,
-    config,
     core,
     decode,
     encrypt,
     setup_failure,
     sha,
 )
+from geni_uploader.runners.geni_protected_household_create import (
+    config as base_config,
+)
 
 WORKFLOW = '.github/workflows/primary-household-create.yml'
 CONFIRM = 'CREATE_APPROVED_PRIMARY_HOUSEHOLD'
 
 
-def admission(raw, token, owner):
+EXISTING_CONFIRM = 'USE_EXISTING_PRIMARY_FOR_EXACT_PACKAGE'
+
+
+def config(value):
+    """Separate optional permission, never rewrite historical credential custody."""
+    require(type(value) is dict)
+    core_config = {k: v for k, v in value.items() if k != 'existing_primary_permission'}
+    base_config(core_config)
+    if 'existing_primary_permission' in value:
+        grant = value['existing_primary_permission']
+        require(type(grant) is dict and set(grant) == {
+            'schema', 'kind', 'owner', 'plan_sha256', 'executor_sha',
+            'expires_at', 'source_message_id'})
+        require(type(grant['schema']) is int and grant['schema'] == 1)
+        require(grant['kind'] == 'existing-primary-exact-household-v1')
+        require(grant['owner'] == value['owner']
+                and grant['plan_sha256'] == value['plan_sha256']
+                and type(grant['expires_at']) is int
+                and grant['expires_at'] == value['expires_at'])
+        require(type(grant['executor_sha']) is str
+                and re.fullmatch(r'[a-f0-9]{40}', grant['executor_sha']))
+        require(type(grant['source_message_id']) is str
+                and re.fullmatch(r'phonemsg-[0-9A-HJKMNP-TV-Z]{26}', grant['source_message_id']))
+    return value
+
+
+def admission(raw, token, owner, permission=None, *, confirmation='', executor=''):
     attestation = reader.admission(raw, token, owner)
-    require(attestation['policy_version'] == custody.READY_POLICY
-            and attestation['credential_storage_only'] is False
-            and attestation['upload_ready'] is True)
+    if permission is None:
+        require(confirmation == '')
+        require(attestation['policy_version'] == custody.READY_POLICY
+                and attestation['credential_storage_only'] is False
+                and attestation['upload_ready'] is True)
+    else:
+        require(confirmation == EXISTING_CONFIRM and permission['executor_sha'] == executor)
+        # This branch admits an existing finalized primary only for this exact
+        # independently approved package. It makes no global readiness claim.
+        require(attestation['policy_version'] in ('pinned-primary-custody-v1', custody.READY_POLICY))
     return attestation
 
 
@@ -75,7 +110,9 @@ def execute(env, get, *, clock=time.time):
     require(env.get('PRIMARY_CREATE_CONFIG_SHA256') == sha(raw))
     require(clock() < c['expires_at'] <= clock() + 3600)
     attestation = admission(env.get('GENI_OAUTH_REFRESH_BUNDLE', ''),
-                            env.get('GENI_ACCESS_TOKEN', ''), c['owner'])
+                            env.get('GENI_ACCESS_TOKEN', ''), c['owner'], c.get('existing_primary_permission'),
+                            confirmation=env.get('PRIMARY_CREATE_EXISTING_CONFIRM', ''),
+                            executor=env['GITHUB_SHA'])
     encrypt(c['recipient'], b'household create encryption preflight')
     out = Path(env['PRIMARY_CREATE_OUTPUT_DIR'])
     require(out.is_absolute() and not out.exists())
@@ -88,7 +125,10 @@ def execute(env, get, *, clock=time.time):
                       executor_sha=env['GITHUB_SHA'],
                       run_id=env['GITHUB_RUN_ID'], recorded_at=int(clock()),
                       config_sha256=sha(raw), custody_attestation=attestation,
-                      token_write_scope='UNPROVED', refresh=False, credential_changes=False)
+                      token_write_scope='UNPROVED', refresh=False, credential_changes=False,
+                      existing_primary_permission=copy.deepcopy(c.get('existing_primary_permission')),
+                      credential_admission=('exact_existing_primary_permission'
+                          if 'existing_primary_permission' in c else 'primary_ready_attestation'))
         cipher = encrypt(c['recipient'], canonical(report))
         fd = os.open(out / ('evidence-' + str(snapshots) + '.age'),
                      os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

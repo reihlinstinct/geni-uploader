@@ -199,3 +199,80 @@ def test_github_wrapper_exact_read_routes(monkeypatch):
                  'environments/primary-household-create/secrets', 'https://evil.invalid']:
         with pytest.raises(Blocked): p.github_get('ZZgithub', path)
     assert all(method == 'GET' and timeout == 30 for _, method, timeout in requests)
+
+
+def existing_environment(c, tmp_path):
+    e = environment(c, tmp_path)
+    cfg = json.loads(e['PRIMARY_CREATE_CONFIG_JSON'])
+    cfg['existing_primary_permission'] = {
+        'schema': 1, 'kind': 'existing-primary-exact-household-v1',
+        'owner': cfg['owner'], 'plan_sha256': cfg['plan_sha256'],
+        'executor_sha': e['GITHUB_SHA'], 'expires_at': cfg['expires_at'],
+        'source_message_id': 'phonemsg-01AAAAAAAAAAAAAAAAAAAAAAAA'}
+    e['PRIMARY_CREATE_CONFIG_JSON'] = p.canonical(cfg).decode()
+    e['PRIMARY_CREATE_CONFIG_SHA256'] = p.sha(p.canonical(cfg))
+    b = bundle()
+    b['owner_attestation'].update(policy_version='pinned-primary-custody-v1',
+        credential_storage_only=True, upload_ready=False)
+    e['GENI_OAUTH_REFRESH_BUNDLE'] = json.dumps(b)
+    e['PRIMARY_CREATE_EXISTING_CONFIRM'] = p.EXISTING_CONFIRM
+    return e
+
+
+@pytest.mark.parametrize('mode', ['partner', 'child'])
+def test_exact_existing_permission_real_entrypoint_unchanged_custody(tmp_path, monkeypatch, mode):
+    c = old.plan(mode); e = existing_environment(c, tmp_path); before = copy.deepcopy(e)
+    _, sealed, vendors, stores = prepare(monkeypatch, c)
+    assert p.execute(e, github, clock=lambda: 200)
+    assert e == before and len(vendors[0][1].posts) == len(c['entries'])
+    final = json.loads(sealed[-1])
+    assert final['credential_admission'] == 'exact_existing_primary_permission'
+    assert final['custody_attestation']['upload_ready'] is False
+    assert final['custody_attestation']['credential_storage_only'] is True
+    assert final['existing_primary_permission']['plan_sha256'] == p.sha(p.canonical(c))
+    assert final['credential_changes'] is False and not final['refresh']
+    assert stores[0].events == ['before', 'consume', 'ack', 'final'] * len(c['entries'])
+
+
+@pytest.mark.parametrize('key,value', [
+    ('owner', 'profile-990004'), ('plan_sha256', 'f' * 64),
+    ('executor_sha', 'c' * 40), ('expires_at', 899), ('schema', True),
+    ('kind', 'global-ready'), ('source_message_id', ''), ('extra', 'ZZ'),
+])
+def test_existing_permission_mismatch_never_private_or_vendor(tmp_path, monkeypatch, key, value):
+    e = existing_environment(old.plan(), tmp_path)
+    cfg = json.loads(e['PRIMARY_CREATE_CONFIG_JSON'])
+    cfg['existing_primary_permission'][key] = value
+    e['PRIMARY_CREATE_CONFIG_JSON'] = p.canonical(cfg).decode()
+    e['PRIMARY_CREATE_CONFIG_SHA256'] = p.sha(p.canonical(cfg))
+    monkeypatch.setattr(p, 'HTTPS', lambda *_a, **_kw: pytest.fail('private constructed'))
+    monkeypatch.setattr(p, 'ScopedVendor', lambda *_: pytest.fail('vendor constructed'))
+    with pytest.raises(Blocked): p.execute(e, github, clock=lambda: 200)
+
+
+@pytest.mark.parametrize('confirmation', ['', 'CREATE_APPROVED_PRIMARY_HOUSEHOLD', 'true'])
+def test_existing_permission_requires_distinct_workflow_confirmation(tmp_path, monkeypatch, confirmation):
+    e = existing_environment(old.plan(), tmp_path)
+    e['PRIMARY_CREATE_EXISTING_CONFIRM'] = confirmation
+    monkeypatch.setattr(p, 'HTTPS', lambda *_a, **_kw: pytest.fail('private constructed'))
+    with pytest.raises(Blocked): p.execute(e, github, clock=lambda: 200)
+
+
+def test_existing_confirmation_without_exact_permission_refused(tmp_path, monkeypatch):
+    e = environment(old.plan(), tmp_path)
+    e['PRIMARY_CREATE_EXISTING_CONFIRM'] = p.EXISTING_CONFIRM
+    monkeypatch.setattr(p, 'HTTPS', lambda *_a, **_kw: pytest.fail('private constructed'))
+    with pytest.raises(Blocked): p.execute(e, github, clock=lambda: 200)
+
+
+@pytest.mark.parametrize('mutation', [
+    lambda b: b.update(pending_access_token='ZZpending'),
+    lambda b: b['owner_attestation'].update(owner_node='profile-990004'),
+    lambda b: b['owner_attestation'].update(policy_version='pinned-secondary-custody-v1'),
+    lambda b: b['owner_attestation'].update(upload_ready=True),
+])
+def test_existing_permission_does_not_bypass_bundle_admission(tmp_path, monkeypatch, mutation):
+    e = existing_environment(old.plan(), tmp_path); b = json.loads(e['GENI_OAUTH_REFRESH_BUNDLE'])
+    mutation(b); e['GENI_OAUTH_REFRESH_BUNDLE'] = json.dumps(b)
+    monkeypatch.setattr(p, 'HTTPS', lambda *_a, **_kw: pytest.fail('private constructed'))
+    with pytest.raises(Blocked): p.execute(e, github, clock=lambda: 200)
