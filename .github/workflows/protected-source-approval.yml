@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Separate plan or upload; each needs human deployment approval
+        description: Preparation or upload; only upload needs human deployment approval
         required: true
         type: choice
         options: [plan, run]
@@ -31,8 +31,8 @@ concurrency:
   group: geni-upload
   cancel-in-progress: false
 jobs:
-  source:
-    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && ((inputs.mode == 'plan' && inputs.confirm == 'PLAN_SOURCES' && inputs.plan_run_id == '') || (inputs.mode == 'run' && inputs.confirm == 'UPLOAD_SOURCES' && inputs.plan_run_id != '')) }}
+  upload:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.mode == 'run' && inputs.confirm == 'UPLOAD_SOURCES' && inputs.plan_run_id != '' }}
     uses: ./.github/workflows/protected-source-executor.yml
     with:
       mode: ${{ inputs.mode }}
@@ -44,4 +44,15 @@ jobs:
       PRIMARY_SOURCE_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
       PRIMARY_SOURCE_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
       PROTECTED_SOURCE_PACKAGE_JSON: ${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON }}
+      FAMILY_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
+  plan:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.mode == 'plan' && inputs.confirm == 'PLAN_SOURCES' && inputs.plan_run_id == '' }}
+    uses: ./.github/workflows/source-plan-executor.yml
+    with:
+      executor_sha: ${{ inputs.executor_sha }}
+      config_sha256: ${{ inputs.config_sha256 }}
+    secrets:
+      PRIMARY_SOURCE_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
+      PRIMARY_SOURCE_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
+      SOURCE_PLAN_PACKAGE_JSON: ${{ secrets.SOURCE_PLAN_PACKAGE_JSON }}
       FAMILY_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}

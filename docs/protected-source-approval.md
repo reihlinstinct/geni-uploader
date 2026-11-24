@@ -148,3 +148,55 @@ bundle fields and owner mismatches fail closed, but owner binding alone cannot
 prove two tokens for the same owner came from one OAuth transaction. Reinspect
 connection metadata immediately before dispatch and stop if a connection write
 is in progress or uncertain. Never manufacture or edit an attestation to pass.
+
+## Unattended read-only preparation (#867)
+
+The owner approved hosted nonwriting tests without a deployment click. The same
+fixed dispatch caller now has disjoint jobs: PLAN uses a local reusable
+`source-plan-executor.yml` without an environment; RUN uses the existing
+protected executor and still requires the human deployment review. No global
+environment rule is changed. Earlier references above to human PLAN deployment
+approval are superseded for this route only. The caller path/run title and
+workflow identity remain unchanged.
+
+The PLAN callee has only executor SHA and package digest inputs, not a mode,
+confirmation, prior run, command, manifest or account selector. Explicit required
+secrets are the primary aliases, dedicated repository FAMILY_TREE_PAT and
+SOURCE_PLAN_PACKAGE_JSON. The latter is separately staged from the exact same
+canonical private config used by protected RUN; matching digest is mandatory.
+Repository secret custody is not suddenly environment-only. No old environment
+credential fallback, privileged writer or new account permission is introduced.
+The operator verifies current metadata and alias absence before both dispatches.
+
+The fixed plan entry point refuses write-mode/confirmation/prior-proof overrides
+and ambient GENI_UPLOAD_* flags. It validates the normal exact actor/master/SHA/
+package envelope and reads environment protection metadata only, not a deployment
+approval for PLAN. It requires the same strict primary readiness and live owner
+binding as RUN. Only literal plan argv is sent to the pinned container, without
+YES or an upload confirmation. It requires a complete successful plan report,
+then preserves encrypted output/report with one-day retention. No audit commit,
+source-status mutation, upload or secret write occurs in this path.
+
+Protected RUN now also reads the prior run's bounded jobs page and requires one
+successful `plan / prepare` job and its completed successful fixed preparation
+step. A successful workflow with no executed PLAN, a skipped/failed/cancelled
+step, duplicate job or truncated/over-limit job list is not proof. Existing
+exact workflow ID/path/title/actor/attempt/executor/digest, freshness and
+consume-on-attempt history checks remain. Plan success is technical evidence,
+not upload authorization; inspect decrypted identity, duplicates and semantic
+readiness privately before starting the separately approved protected RUN.
+
+For the current single-target, ten-document, no-photo package, the existing PLAN
+call tree performs at most two target identity GETs and ten document-listing
+pages. Each GET has at most three transient transport attempts, default ten-
+second/adaptive spacing and immediate stop on HTTP429. The custody check adds
+one bounded owner GET. Source data is never executed. Generic packages may
+have more targets/kinds, so this is not a universal request-count claim. No
+parallel Geni source operation is allowed: both jobs share caller concurrency.
+
+Live use is blocked until the redirect-safe immutable image from #865 is built,
+its baked files/release descriptor verified and its digest reviewed and pinned.
+The old image is not made safe by this source patch. Synthetic hosted tests can
+run independently of readiness; real preparation may correctly refuse a
+custody-only bundle. Neither synthetic green nor a refusal is a successful live
+PLAN. Response byte caps are not claimed by this route.
