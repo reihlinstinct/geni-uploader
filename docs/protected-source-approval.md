@@ -200,3 +200,22 @@ The old image is not made safe by this source patch. Synthetic hosted tests can
 run independently of readiness; real preparation may correctly refuse a
 custody-only bundle. Neither synthetic green nor a refusal is a successful live
 PLAN. Response byte caps are not claimed by this route.
+
+## Value-free checkpoints (#876)
+
+Target paths: `src/geni_uploader/runners/protected_source_approval.py` and
+`tests/test_protected_source_approval.py`. Public logs contain only literal
+`source-gate` start/pass markers for the current-run metadata, environment
+protection, environment branch policy, primary pair shape, readiness attestation,
+final custody plus live owner binding, and container boundaries. A start marker
+without its pass marker identifies the failing gate, not the underlying exception
+or an HTTP permission diagnosis. Failure before the first marker remains an
+unclassified dispatch/configuration boundary failure.
+
+No external response, exception, verdict text, HTTP status, URL, secret, owner or
+package value enters these messages. Metadata access and custody remain separate:
+a metadata pass does not establish readiness, and custody failure says nothing
+about source identity checks that have not run. Existing checks, ordering,
+nonwriting mode and human-only upload approval are unchanged. No retry is added.
+The runner is not baked into the uploader image, so these diagnostics do not
+change the qualified image or its descriptor.
