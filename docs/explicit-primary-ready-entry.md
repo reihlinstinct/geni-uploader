@@ -28,3 +28,11 @@ Before another user connection: independent review, exact-head checks, normal
 integration, deployed-byte replay, and pixel inspection of the explicit mode
 screen. No claim that earlier user selection was wrong, no blind reconnect,
 no migration of current custody credentials and no profile changes.
+
+A third real Chrome test starts with no identity cookie, submits the dedicated
+login form, intercepts only the GitHub outbound redirect on loopback, executes
+the real callback handler with controlled synthetic GitHub responses, and
+follows its signed-cookie redirect back to /primary-ready. It then submits the
+actual ready confirmation and verifies destination/mode in issued state. No real
+GitHub or Geni request is made. This proves the fresh local browser roundtrip,
+not the real user session or earlier failure cause.
