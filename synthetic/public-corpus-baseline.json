@@ -2144,55 +2144,55 @@
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 9,
+   "line": 8,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 115,
+   "line": 114,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 123,
+   "line": 122,
    "value": "union-99000",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 124,
+   "line": 123,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 253,
+   "line": 252,
    "value": "profile-1188",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 280,
+   "line": 279,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 298,
+   "line": 297,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 308,
+   "line": 307,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 315,
+   "line": 314,
    "value": "profile-99000",
    "class": "structured-id"
   },
