@@ -1,0 +1,22 @@
+name: Private source preparation preflight (value-free)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check exact private source (fixed booleans only)
+        env:
+          FAMILY_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
+          PRIVATE_REPO_URL: ${{ secrets.PRIVATE_REPO_URL }}
+          PRIVATE_REF: ${{ secrets.PRIVATE_REF }}
+          PRIVATE_EXPECT_SHA: ${{ secrets.PRIVATE_EXPECT_SHA }}
+          MANIFEST_PATH: ${{ secrets.MANIFEST_PATH }}
+        run: python3 tools/private_source_preflight.py

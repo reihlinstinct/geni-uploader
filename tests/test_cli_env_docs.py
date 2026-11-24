@@ -31,12 +31,14 @@ ENTRY_POINTS = {
     'tools/check_public_placeholders.py': ['docs/synthetic-personas.md'],
     'tools/render_persona_docs.py': ['docs/synthetic-personas.md'],
     'tools/check_private_terms.py': ['docs/synthetic-personas.md'],
+    'tools/private_source_preflight.py': ['docs/private-source-preflight.md'],
     'tools/image_descriptor.py': ['docs/image-release.md'],
     'tools/build_man_pages.py': ['README.md'],
 }
 
 # Environment variable -> designated docs that must mention it.
 ENV_DOCS = {
+    'PRIVATE_REPO_URL': ['docs/private-source-preflight.md'],
     'PAIR_CONFIG_JSON': ['docs/parent-pair-batch-protected-workflow.md'],
     'PAIR_CONFIG_SHA256': ['docs/parent-pair-batch-protected-workflow.md'],
     'PAIR_CONFIRM': ['docs/parent-pair-batch-protected-workflow.md'],
@@ -161,6 +163,7 @@ ENV_TOKEN = re.compile(
 # Command spans are scanned only after one of these markers; the marker
 # selects the entry point whose surface is valid there.
 MARKERS = {
+    'tools/private_source_preflight.py': 'tools/private_source_preflight.py',
     'src/geni_uploader/client/upload.py': 'geni_upload.py',
     'src/geni_uploader/client/source_details.py': 'source_details.py',
     'src/geni_uploader/cli/parent_plan.py': 'parent_plan.py',
