@@ -2,6 +2,7 @@
 import os
 import re
 import time
+import urllib.request
 from pathlib import Path
 
 from geni_uploader.core.people import require
@@ -45,7 +46,7 @@ def envelope(env, get):
     require(r['head_sha'] == executor and r['run_attempt'] == 1 and r['path'] == WORKFLOW
             and r['head_branch'] == 'master' and r['event'] == 'workflow_dispatch'
             and r['actor']['login'] == r['triggering_actor']['login'] == 'reihlinstinct')
-    p = get('environments/father-create')
+    p = get('environments/secondary-readonly-evidence')
     require(p['can_admins_bypass'] is False
             and p['deployment_branch_policy'] == {'protected_branches': False, 'custom_branch_policies': True}
             and len(p['protection_rules']) == 2
@@ -53,7 +54,7 @@ def envelope(env, get):
     reviewer = next(x for x in p['protection_rules'] if x['type'] == 'required_reviewers')
     require(reviewer['prevent_self_review'] is True and len(reviewer['reviewers']) == 1
             and reviewer['reviewers'][0]['reviewer']['login'] == 'reihl')
-    branches = get('environments/father-create/deployment-branch-policies')
+    branches = get('environments/secondary-readonly-evidence/deployment-branch-policies')
     require(branches['total_count'] == 1 and len(branches['branch_policies']) == 1
             and branches['branch_policies'][0] == dict(branches['branch_policies'][0],
                                                        name='master', type='branch'))
@@ -173,10 +174,23 @@ def execute(env, get, *, clock=time.time, factory=None, seal=household.encrypt):
     return observe(c, client, save, clock)['phase'] == 'HOUSEHOLD_BASELINE_COLLECTED'
 
 
+def github_get(token, path):
+    require(re.fullmatch(r'actions/runs/[1-9][0-9]{0,19}', path)
+            or path in ('environments/secondary-readonly-evidence',
+                        'environments/secondary-readonly-evidence/deployment-branch-policies'))
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_args):
+            raise gate.Blocked()
+    request = urllib.request.Request('https://api.github.com/repos/' + gate.REPO + '/' + path,
+        headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json'})
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as response:
+        return decode(response.read(1_000_001))
+
+
 def main():
     try:
         env = os.environ
-        ok = execute(env, lambda path: gate.github_get(env['GITHUB_TOKEN'], path))
+        ok = execute(env, lambda path: github_get(env['GITHUB_TOKEN'], path))
     except Exception:  # noqa: BLE001 - fixed output only
         ok = False
     print('primary household read complete; inspect encrypted evidence and visibility limits' if ok else

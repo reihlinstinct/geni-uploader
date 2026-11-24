@@ -24,7 +24,7 @@ concurrency:
 jobs:
   source:
     if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.confirm == 'READ_ONLY_PRIMARY_HOUSEHOLD' }}
-    environment: father-create
+    environment: secondary-readonly-evidence
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

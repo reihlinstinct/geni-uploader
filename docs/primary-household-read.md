@@ -8,7 +8,7 @@ calls an upload path or edits that preflight. It preserves unknown merge status.
 
 The fixed master-only workflow requires exact executor SHA, raw private config
 SHA256, first attempt, fixed actor and explicit READ_ONLY_PRIMARY_HOUSEHOLD.
-It retains father-create's nonbypassable sole-human approval and independently
+It retains secondary-readonly-evidence's nonbypassable sole-human approval and independently
 checks current run metadata and protected environment rules before vendor I/O.
 No new environment, secret migration, OAuth or automatic approval is included.
 
@@ -54,3 +54,16 @@ SHA256. PRIMARY_READ_EXECUTOR_SHA is the reviewed executor matching GITHUB_SHA.
 PRIMARY_READ_CONFIRM is the explicit read confirmation. PRIMARY_READ_OUTPUT_DIR
 is a new absolute local output directory. These are fixed workflow bindings,
 not caller-selected credential destinations.
+
+## Existing protected environment and primary secret resolution
+
+The environment name secondary-readonly-evidence is a legacy administrative label,
+not a credential selector. Live metadata on 2026-11-24 showed it has no token or
+bundle overrides, and has the same sole-human, no-bypass, custom-master protection.
+This workflow binds only repository GENI_ACCESS_TOKEN and GENI_OAUTH_REFRESH_BUNDLE.
+It does not bind GENI_SECONDARY_ACCESS_TOKEN. The father-create environment has an
+older source-slot GENI_ACCESS_TOKEN override, so it cannot select current primary
+credentials reliably and is deliberately NOT used. Its override is untouched.
+The separate new primary private config name prevents reusing secondary config.
+Live token identity must still match the primary bundle and approved read config;
+no environment label or secret name establishes token ownership on its own.

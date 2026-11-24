@@ -40,13 +40,13 @@ def github(path):
         return {'head_sha': 'a' * 40, 'run_attempt': 1, 'path': p.WORKFLOW, 'head_branch': 'master',
                     'event': 'workflow_dispatch', 'actor': {'login': 'reihlinstinct'},
                     'triggering_actor': {'login': 'reihlinstinct'}}
-    if path == 'environments/father-create':
+    if path == 'environments/secondary-readonly-evidence':
         return {'can_admins_bypass': False,
                 'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True},
                 'protection_rules': [{'type': 'branch_policy'},
             {'type': 'required_reviewers', 'prevent_self_review': True,
                  'reviewers': [{'reviewer': {'login': 'reihl'}}]}]}
-    assert path == 'environments/father-create/deployment-branch-policies'
+    assert path == 'environments/secondary-readonly-evidence/deployment-branch-policies'
     return {'total_count': 1, 'branch_policies': [{'name': 'master', 'type': 'branch'}]}
 
 
@@ -118,12 +118,12 @@ def test_wrong_envelope_no_vendor(tmp_path, key, value):
 @pytest.mark.parametrize('route,mutate', [
     ('actions/runs/990001', lambda x: x.update(path='wrong.yml')),
     ('actions/runs/990001', lambda x: x.update(head_sha='b' * 40)),
-    ('environments/father-create', lambda x: x.update(can_admins_bypass=True)),
-    ('environments/father-create', lambda x: x.update(deployment_branch_policy=None)),
-    ('environments/father-create', lambda x: x.update(deployment_branch_policy={
+    ('environments/secondary-readonly-evidence', lambda x: x.update(can_admins_bypass=True)),
+    ('environments/secondary-readonly-evidence', lambda x: x.update(deployment_branch_policy=None)),
+    ('environments/secondary-readonly-evidence', lambda x: x.update(deployment_branch_policy={
         'protected_branches': True, 'custom_branch_policies': False})),
-    ('environments/father-create', lambda x: x['protection_rules'][1].update(prevent_self_review=False)),
-    ('environments/father-create/deployment-branch-policies', lambda x: x.update(total_count=2)),
+    ('environments/secondary-readonly-evidence', lambda x: x['protection_rules'][1].update(prevent_self_review=False)),
+    ('environments/secondary-readonly-evidence/deployment-branch-policies', lambda x: x.update(total_count=2)),
 ])
 def test_live_envelope_mismatch(tmp_path, route, mutate):
     def get(path):
@@ -149,7 +149,7 @@ def test_wrong_live_owner_stops_before_targets(tmp_path):
 def test_no_write_or_secondary_workflow_wiring():
     from pathlib import Path
     s = Path(p.WORKFLOW).read_text()
-    assert 'environment: father-create' in s and 'secrets.GENI_OAUTH_REFRESH_BUNDLE' in s
+    assert 'environment: secondary-readonly-evidence' in s and 'secrets.GENI_OAUTH_REFRESH_BUNDLE' in s
     assert 'secrets.PRIMARY_HOUSEHOLD_READ_JSON' in s and 'GENI_SECONDARY' not in s
     assert 'contents: read' in s and 'actions: read' in s and 'persist-credentials: false' in s
     assert 'primary_household_read' in s and 'custody_preflight' not in s
