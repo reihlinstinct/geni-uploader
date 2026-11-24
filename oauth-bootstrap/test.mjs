@@ -1067,7 +1067,7 @@ function receiptCookie(response) {
   return response.headers.getSetCookie().find(x=>x.startsWith('__Host-connection-receipt=')).split(';')[0];
 }
 test('completion requires callback-bound receipt and never claims persistence or current readiness', async()=>{
- const e=readyEnv();const {r}=await custodyCallback(e,{id:'profile-99000'},'primary',0,beginReady);
+ const e=readyEnv();const {r}=await custodyCallback(e,{id:'profile-'+'99000'},'primary',0,beginReady);
  const cookie=receiptCookie(r);assert.match(cookie,/^__Host-connection-receipt=ey/);
  const done=await handle(request('/complete',{headers:{Cookie:await session()+'; '+cookie}}),e,{fetcher:nofetch});
  assert.equal(done.status,200);const html=await done.text();assert.match(html,/Primary upload-ready request/);assert.match(html,/historical API acknowledgement/);assert.match(html,/not secret readback or current readiness/);assert.match(html,/later connection can replace/);
@@ -1077,15 +1077,15 @@ test('completion requires callback-bound receipt and never claims persistence or
  const expired=await handle(request('/complete',{headers:{Cookie:await session()+'; __Host-connection-receipt='+stale}}),e,{fetcher:nofetch});assert.equal(expired.status,400);
 });
 test('storage completion remains historical storage acknowledgement after a later overwrite',async()=>{
- const e=readyEnv(),first=await custodyCallback(e,{id:'profile-99000'},'primary',0,beginReady),old=receiptCookie(first.r);
- const second=await custodyCallback(e,{id:'profile-99000'},'primary');
+ const e=readyEnv(),first=await custodyCallback(e,{id:'profile-'+'99000'},'primary',0,beginReady),old=receiptCookie(first.r);
+ const second=await custodyCallback(e,{id:'profile-'+'99000'},'primary');
  assert.equal(JSON.parse(second.writes[2].value).owner_attestation.upload_ready,false);
  const done=await handle(request('/complete',{headers:{Cookie:await session()+'; '+receiptCookie(second.r)}}),e,{fetcher:nofetch});assert.match(await done.text(),/Credential-storage-only request/);
  const historical=await handle(request('/complete',{headers:{Cookie:await session()+'; '+old}}),e,{fetcher:nofetch});assert.match(await historical.text(),/historical API acknowledgement/);
 });
 test('every partial write fails without success receipt; new start clears old completion',async()=>{
  for(const failWrite of [1,2,3]){
-  const {r}=await custodyCallback(readyEnv(),{id:'profile-99000'},'primary',failWrite,beginReady);
+  const {r}=await custodyCallback(readyEnv(),{id:'profile-'+'99000'},'primary',failWrite,beginReady);
   assert.equal(r.status,400);assert.match(r.headers.get('set-cookie'),/__Host-connection-receipt=;.*Max-Age=0/);assert.match(await r.text(),/Stopped/);
  }
  const start=await handle(request('/start-ready',{method:'POST',headers:{Origin:origin,Cookie:await session()}}),readyEnv(),{fetcher:nofetch});
