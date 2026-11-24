@@ -11,6 +11,11 @@ on:
         description: Exact separately approved private household create config SHA256
         required: true
         type: string
+      existing_primary_confirm:
+        description: Optional USE_EXISTING_PRIMARY_FOR_EXACT_PACKAGE, requires separately approved exact private permission
+        required: false
+        default: ''
+        type: string
       debug:
         description: Required encrypted structural diagnostics
         required: true
@@ -54,6 +59,7 @@ jobs:
           PRIMARY_CREATE_TREE_PAT: ${{ secrets.PILOT_PRIVATE_EVIDENCE_WRITER }}
           PRIMARY_CREATE_EXECUTOR_SHA: ${{ inputs.executor_sha }}
           PRIMARY_CREATE_CONFIG_SHA256: ${{ inputs.config_sha256 }}
+          PRIMARY_CREATE_EXISTING_CONFIRM: ${{ inputs.existing_primary_confirm }}
           PRIMARY_CREATE_CONFIRM: ${{ inputs.confirm }}
           PRIMARY_CREATE_CONFIG_JSON: ${{ secrets.PRIMARY_HOUSEHOLD_CREATE_JSON }}
           GENI_OAUTH_REFRESH_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
