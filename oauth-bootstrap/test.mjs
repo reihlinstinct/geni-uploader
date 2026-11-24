@@ -940,12 +940,28 @@ test('opted-in exact secondary unknown custody preserves attestation in pending 
 test('secondary explicit false custody is marked as observed, never readiness',async()=>{
  const {r,writes}=await custodyCallback(custodyEnv(),{id:'profile-99123',merge_pending:false});assert.equal(r.status,303);const a=JSON.parse(writes[2].value).owner_attestation;assert.equal(a.merge_status,'explicit_false');assert.equal(a.upload_ready,false);
 });
+test('opted-in exact primary unknown custody preserves attestation in pending and finalized encrypted bundles',async()=>{
+ const {r,writes}=await custodyCallback({...custodyEnv(),PRIMARY_ALLOW_UNKNOWN_MERGE:'true'},{id:'profile-99000'},'primary');assert.equal(r.status,303);
+ assert.deepEqual(writes.map(x=>x.name),['GENI_OAUTH_REFRESH_BUNDLE','GENI_ACCESS_TOKEN','GENI_OAUTH_REFRESH_BUNDLE']);
+ const pending=JSON.parse(writes[0].value),final=JSON.parse(writes[2].value);assert.deepEqual(pending.owner_attestation,final.owner_attestation);const a=final.owner_attestation;
+ assert.deepEqual(Object.keys(a).sort(),['credential_storage_only','merge_status','observed_at','owner_node','policy_version','upload_ready']);assert.equal(a.owner_node,'profile-99000');assert.equal(a.merge_status,'unknown');assert.equal(a.credential_storage_only,true);assert.equal(a.upload_ready,false);assert.equal(a.policy_version,'pinned-primary-custody-v1');assert.ok(Number.isFinite(Date.parse(a.observed_at)));
+});
+test('primary explicit false custody under opt-in is marked as observed, never readiness',async()=>{
+ const {r,writes}=await custodyCallback({...custodyEnv(),PRIMARY_ALLOW_UNKNOWN_MERGE:'true'},{id:'profile-99000',merge_pending:false},'primary');assert.equal(r.status,303);const a=JSON.parse(writes[2].value).owner_attestation;assert.equal(a.merge_status,'explicit_false');assert.equal(a.upload_ready,false);
+});
+for(const owner of [{id:'profile-99555'},{id:'profile-99000',merge_pending:null},{id:'profile-99000',merge_pending:true},{id:'profile-99000',merge_pending:'false'},{id:'profile-99000',merge_pending:0},{id:'profile-99000',merged_into:null},{id:'profile-99000',merged_into:''},{id:'profile-99000',merged_into:'profile-99555'},{id:'profile-99000',results:[]}])test('primary unknown opt-in still rejects invalid owner evidence '+JSON.stringify(owner),async()=>{
+ const {r,writes,calls}=await custodyCallback({...custodyEnv(),PRIMARY_ALLOW_UNKNOWN_MERGE:'true'},owner,'primary');assert.equal(r.status,400);assert.equal(writes.length,0);assert.equal(calls.length,2);
+});
+for(const n of [1,2,3])test('primary custody partial write stops, attestation remains in attempted bundles '+n,async()=>{
+ const {r,writes}=await custodyCallback({...custodyEnv(),PRIMARY_ALLOW_UNKNOWN_MERGE:'true'},{id:'profile-99000'},'primary',n);assert.equal(r.status,400);assert.equal(writes.length,n);assert.equal(JSON.parse(writes[0].value).owner_attestation.merge_status,'unknown');
+});
 for(const owner of [{id:'profile-99555'},{id:'profile-99123',merge_pending:null},{id:'profile-99123',merge_pending:true},{id:'profile-99123',merge_pending:'false'},{id:'profile-99123',merge_pending:0},{id:'profile-99123',merged_into:null},{id:'profile-99123',merged_into:''},{id:'profile-99123',merged_into:'profile-99555'},{id:'profile-99123',results:[]}])test('secondary unknown opt-in still rejects invalid owner evidence '+JSON.stringify(owner),async()=>{
  const {r,writes,calls}=await custodyCallback(custodyEnv(),owner);assert.equal(r.status,400);assert.equal(writes.length,0);assert.equal(calls.length,2);
 });
-test('unknown custody requires explicit opt-in and is never applied to primary or tertiary',async()=>{
+test('unknown custody requires explicit opt-in per slot and is never applied to tertiary',async()=>{
  const e=custodyEnv();delete e.SECONDARY_ALLOW_UNKNOWN_MERGE;const strict=await custodyCallback(e,{id:'profile-99123'});assert.equal(strict.r.status,400);assert.equal(strict.writes.length,0);
- for(const destination of ['primary','tertiary']){const result=await custodyCallback({...custodyEnv(),TERTIARY_OWNER_NODE:'profile-99124'},{id:destination==='primary'?'profile-99000':'profile-99124'},destination);assert.equal(result.r.status,400);assert.equal(result.writes.length,0);}
+ const primaryStrict=await custodyCallback(custodyEnv(),{id:'profile-99000'},'primary');assert.equal(primaryStrict.r.status,400);assert.equal(primaryStrict.writes.length,0);
+ const tertiary=await custodyCallback({...custodyEnv(),TERTIARY_OWNER_NODE:'profile-99124'},{id:'profile-99124'},'tertiary');assert.equal(tertiary.r.status,400);assert.equal(tertiary.writes.length,0);
 });
 test('primary strict success retains existing bundle schema without secondary attestation',async()=>{
  const {r,writes}=await custodyCallback(custodyEnv(),{id:'profile-99000',merge_pending:false},'primary');assert.equal(r.status,303);assert.ok(writes.every(x=>!x.name.includes('SECONDARY')));assert.ok(!Object.hasOwn(JSON.parse(writes[2].value),'owner_attestation'));
@@ -954,7 +970,7 @@ for(const n of [1,2,3])test('secondary custody partial write stops, attestation 
  const {r,writes}=await custodyCallback(custodyEnv(),{id:'profile-99123'},'secondary',n);assert.equal(r.status,400);assert.equal(writes.length,n);assert.equal(JSON.parse(writes[0].value).owner_attestation.merge_status,'unknown');
 });
 test('custody opt-in rejects invalid configuration and discovery mode',async()=>{
- for(const e of [{...custodyEnv(),SECONDARY_ALLOW_UNKNOWN_MERGE:'false'},{...custodyEnv(),SECONDARY_OWNER_NODE:undefined},{...custodyEnv(),DISCOVERY_ONLY:'true'}]){const r=await handle(request('/'),e,{fetcher:nofetch});assert.equal(r.status,400);}
+ for(const e of [{...custodyEnv(),SECONDARY_ALLOW_UNKNOWN_MERGE:'false'},{...custodyEnv(),SECONDARY_OWNER_NODE:undefined},{...custodyEnv(),DISCOVERY_ONLY:'true'},{...custodyEnv(),PRIMARY_ALLOW_UNKNOWN_MERGE:'false'},{...custodyEnv(),PRIMARY_ALLOW_UNKNOWN_MERGE:'true',PRIMARY_OWNER_NODE:undefined},{...custodyEnv(),PRIMARY_ALLOW_UNKNOWN_MERGE:'true',DISCOVERY_ONLY:'true'}]){const r=await handle(request('/'),e,{fetcher:nofetch});assert.equal(r.status,400);}
 });
 test('secondary-only rollout hides and rejects primary and tertiary including in-flight state',async()=>{
  const e={...custodyEnv(),SECONDARY_ONLY:'true'};const landing=await handle(request('/',{headers:{Cookie:await session()}}),e,{fetcher:nofetch});const text=await landing.text();assert.match(text,/Primary connection is disabled/);assert.doesNotMatch(text,/Connect primary|Connect tertiary/);

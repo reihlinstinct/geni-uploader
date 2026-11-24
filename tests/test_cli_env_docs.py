@@ -80,6 +80,7 @@ ENV_DOCS = {
         'FAMILY_CONFIG_JSON', 'FAMILY_CONFIG_SHA256', 'FAMILY_EXECUTOR_SHA',
         'FAMILY_CONFIRM', 'FAMILY_OUTPUT_DIR', 'FAMILY_DEBUG')},
     'GENI_ACCESS_TOKEN': ['docs/usage.md', 'docs/API-CLIENT-DESIGN.md'],
+    'GENI_OAUTH_REFRESH_BUNDLE': ['docs/geni-token.md'],
     'GENI_API_BASE': ['docs/API-CLIENT-DESIGN.md'],
     'GENI_UPLOAD_E2E': ['docs/API-CLIENT-DESIGN.md'],
     'GENI_PLAN_REPORT': ['docs/usage.md'],

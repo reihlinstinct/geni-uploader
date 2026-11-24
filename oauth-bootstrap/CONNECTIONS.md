@@ -158,3 +158,35 @@ shows only secondary, primary/tertiary start requests reject, and callback rejec
 in-flight primary/tertiary states before code exchange. Other values fail setup;
 it cannot be combined with discovery mode. Pins still protect both configured
 identities. This is the intended deployment for a secondary-only approval.
+
+## Explicit primary credential-custody opt-in (#846)
+
+`PRIMARY_ALLOW_UNKNOWN_MERGE=true` is an optional server-side setting, valid
+only in normal connection mode with a pinned primary owner. Other values fail
+setup; absence retains strict behavior. This opt-in applies ONLY to primary,
+and only if both merge properties are completely absent and token-self ID
+exactly equals PRIMARY_OWNER_NODE. It never converts missing to false. Present
+null/nonboolean/true flags, a merge target, wrapper or wrong ID stop before
+storage. Tertiary remains strict and has no opt-in. Discovery mode rejects this
+setting rather than silently mixing custody with discovery.
+
+When this opt-in is configured, primary pending and finalized refresh bundles
+contain the same permanent `owner_attestation`: expected owner_node,
+merge_status (`unknown` or `explicit_false`), observed_at UTC time,
+policy_version `pinned-primary-custody-v1`, credential_storage_only:true and
+upload_ready:false. Without the opt-in the primary bundle schema is unchanged.
+Partial writes stop without retry; retain/review pending recovery for this
+exact slot. Nothing in this change authorizes refresh consumers, uploads, a
+live Plan or profile creation; consumers must independently validate owner and
+their own policy. Never drop or upgrade unknown status in future
+refresh/recovery. A future consumer/refresh implementation must preserve the
+attestation and re-check identity before use.
+
+This opt-in exists because the owner's own profile omits the blank
+`merge_pending` field (observed 2026-10-28 via identity discovery on the
+pinned primary owner), and the strict primary check then stops at stage
+`geni-owner` as designed.
+The vendor documents that blank fields may be omitted but does NOT define a
+missing Boolean as false, so the unknown status is preserved permanently rather
+than assumed. Deploying this opt-in requires the owner's explicit approval for
+unknown-merge primary custody; it does not by itself authorize any upload.

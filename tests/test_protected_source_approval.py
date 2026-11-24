@@ -147,7 +147,10 @@ def test_main_never_prints_external_exception(monkeypatch, capsys):
 
 def test_workflow_gate_and_original_route_unchanged():
     root = Path(__file__).resolve().parents[1]
-    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == '7759137b504cfbf20fd8e868cbb612ffae4a510a57cd47bf32142eebc16592bf'
+    # 2026-11-24 (#846, manager repair): hash bumped again; the custody-preflight
+    # step now also receives GENI_ACCESS_TOKEN for the live owner binding on the
+    # upload-ready path. Gate expression, container image pin and routes unchanged.
+    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == '43ac102eb0f5e3cf3e26364491e97400671c35205d639b69e80b8df26430c385'
     s = (root / p.WORKFLOW).read_text()
     for gate in ['environment: father-create', 'github.sha == inputs.executor_sha',
                  'github.run_attempt == 1', 'github.actor == \'reihlinstinct\'',
@@ -156,6 +159,22 @@ def test_workflow_gate_and_original_route_unchanged():
                  'persist-credentials: false', 'retention-days: 1', 'if: always()']:
         assert gate in s
     assert 'workflow_dispatch:' in s and 'schedule:' not in s and 'pull_request:' not in s
+    # Custody preflight must gate the run path in this workflow...
+    assert 'geni_uploader.runners.custody_preflight' in s
+    assert 'GENI_OAUTH_REFRESH_BUNDLE' in s
+    preflight_pos = s.index('custody_preflight')
+    operation_pos = s.index('Exact reviewed protected source operation')
+    assert preflight_pos < operation_pos
+    # ...and receives the access token for the live owner binding.
+    token_env = 'GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}'
+    step_name = 'Custody preflight (storage-only credentials never upload)'
+    assert s.index(step_name) < s.index(token_env) < operation_pos
+    # ...and ahead of the pinned container in geni-upload.yml.
+    g = (root / '.github/workflows/geni-upload.yml').read_text()
+    assert 'geni_uploader.runners.custody_preflight' in g
+    assert g.index('custody_preflight') < g.index('Run the pinned container')
+    assert "inputs.mode == 'run' || inputs.mode == 'details-repair'" in g
+    assert g.index(step_name) < g.index(token_env) < g.index('Run the pinned container')
 
 
 @pytest.mark.parametrize('state', ['queued', 'in_progress', 'completed', 'waiting'])

@@ -98,6 +98,9 @@ function config(env) {
   if (env.SECONDARY_ALLOW_UNKNOWN_MERGE !== undefined && env.SECONDARY_ALLOW_UNKNOWN_MERGE !== "true") fail();
   if (env.SECONDARY_ALLOW_UNKNOWN_MERGE === "true" &&
       (!/^profile-[0-9]{1,30}$/.test(env.SECONDARY_OWNER_NODE || "") || env.DISCOVERY_ONLY === "true")) fail();
+  if (env.PRIMARY_ALLOW_UNKNOWN_MERGE !== undefined && env.PRIMARY_ALLOW_UNKNOWN_MERGE !== "true") fail();
+  if (env.PRIMARY_ALLOW_UNKNOWN_MERGE === "true" &&
+      (!/^profile-[0-9]{1,30}$/.test(env.PRIMARY_OWNER_NODE || "") || env.DISCOVERY_ONLY === "true")) fail();
   const origin = new URL(env.CALLBACK_ORIGIN);
   // Enabling any additional destination also pins primary, preventing a wrong
   // button/account from replacing the existing primary connection.
@@ -646,16 +649,18 @@ export async function handle(
             method: "GET", redirect: "manual",
             headers: { Authorization: "Bearer " + token.access_token, Accept: "application/json" },
           }));
-        const unknownAllowed = saved.destination === "secondary" && env.SECONDARY_ALLOW_UNKNOWN_MERGE === "true" &&
+        const unknownAllowed = (saved.destination === "secondary" && env.SECONDARY_ALLOW_UNKNOWN_MERGE === "true" ||
+            saved.destination === "primary" && env.PRIMARY_ALLOW_UNKNOWN_MERGE === "true") &&
           !Object.hasOwn(owner, "merge_pending") && !Object.hasOwn(owner, "merged_into");
         if (owner.id !== expected || (!unknownAllowed && owner.merge_pending !== false) ||
             (owner.merged_into !== undefined && owner.merged_into !== null) ||
             owner.results !== undefined) fail();
-        if (saved.destination === "secondary") ownerAttestation = {
+        if (saved.destination === "secondary" ||
+            (saved.destination === "primary" && env.PRIMARY_ALLOW_UNKNOWN_MERGE === "true")) ownerAttestation = {
           owner_node: expected,
           merge_status: unknownAllowed ? "unknown" : "explicit_false",
           observed_at: new Date().toISOString(),
-          policy_version: "pinned-secondary-custody-v1",
+          policy_version: saved.destination === "primary" ? "pinned-primary-custody-v1" : "pinned-secondary-custody-v1",
           credential_storage_only: true,
           upload_ready: false,
         };
