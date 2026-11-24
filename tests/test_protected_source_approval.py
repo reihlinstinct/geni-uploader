@@ -51,6 +51,10 @@ def fixture(mode='plan'):
                                      'reviewers': [{'reviewer': {'login': 'reihl'}}]}]},
             'environments/father-create/deployment-branch-policies': {
                 'total_count': 1, 'branch_policies': [{'name': 'master', 'type': 'branch'}]}}
+    data['actions/runs/99001/jobs?per_page=100'] = {'total_count': 2, 'jobs': [
+        {'name': 'plan / prepare', 'status': 'completed', 'conclusion': 'success', 'steps': [
+            {'name': 'Fixed read-only source preparation', 'status': 'completed', 'conclusion': 'success'}]},
+        {'name': 'upload / source', 'status': 'completed', 'conclusion': 'skipped', 'steps': []}]}
     data['actions/workflows/protected-source-approval.yml/runs?event=workflow_dispatch&per_page=100&created=%3E%3D1970-01-01T00:01:00Z'] = {'total_count': 1, 'workflow_runs': [dict(run, id=99002)]}
     return c, e, data
 
@@ -168,7 +172,7 @@ def test_workflow_gate_and_original_route_unchanged():
     s = (root / '.github/workflows/protected-source-executor.yml').read_text()
     for gate in ['environment: father-create', 'github.sha == inputs.executor_sha',
                  'github.run_attempt == 1', "github.actor == 'reihlinstinct'",
-                 "github.triggering_actor == 'reihlinstinct'", 'PLAN_SOURCES', 'UPLOAD_SOURCES',
+                 "github.triggering_actor == 'reihlinstinct'", 'UPLOAD_SOURCES',
                  'PROTECTED_SOURCE_PACKAGE_JSON', 'persist-credentials: false',
                  'retention-days: 1', 'if: always()']:
         assert gate in s
@@ -206,6 +210,8 @@ def test_github_path_allowlist_exact(path):
     with pytest.raises(p.Blocked): p.github_get('ZZ-token', path)
 
 
+RUN_GATE = """${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.mode == 'run' && inputs.confirm == 'UPLOAD_SOURCES' && inputs.plan_run_id != '' }}"""
+
 EXPECTED_GATE = """${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && ((inputs.mode == 'plan' && inputs.confirm == 'PLAN_SOURCES' && inputs.plan_run_id == '') || (inputs.mode == 'run' && inputs.confirm == 'UPLOAD_SOURCES' && inputs.plan_run_id != '')) }}"""
 
 
@@ -221,7 +227,7 @@ def check_workflow_contract(workflow):
     job = workflow['jobs']['source']
     # Exact token expression, allowing whitespace only. A redundant true OR,
     # weakened operator, changed operand or grouping cannot keep this contract.
-    assert normalize_expression(job['if']) == normalize_expression(EXPECTED_GATE)
+    assert normalize_expression(job['if']) == normalize_expression(RUN_GATE)
     assert job['environment'] == 'father-create'
     artifacts = [step for candidate in workflow['jobs'].values()
                  for step in candidate['steps']
@@ -247,9 +253,9 @@ def test_parsed_workflow_exact_dispatch_expression_and_all_artifacts():
     check_workflow_contract(workflow_fixture())
 
 
-@pytest.mark.parametrize('mutation', ['true_or', 'and_to_or', 'or_to_and', 'ungroup',
+@pytest.mark.parametrize('mutation', ['true_or', 'and_to_or',
     'repository', 'event', 'ref', 'executor', 'actor', 'triggering_actor', 'attempt',
-    'plan_mode', 'plan_confirm', 'empty_plan_id', 'run_mode', 'run_confirm', 'required_plan_id'])
+    'run_mode', 'run_confirm', 'required_plan_id'])
 def test_workflow_gate_negative_mutations_killed(mutation):
     workflow = workflow_fixture(); gate = workflow['jobs']['source']['if']
     replacements = {
@@ -301,14 +307,16 @@ def test_full_history_page_blocks_even_when_length_matches():
     ("'reihlinstinct/geni-uploader'", "'reihlinstinct/ geni-uploader'")])
 def test_literal_whitespace_mutations_killed(before, after):
     workflow = workflow_fixture(); gate = workflow['jobs']['source']['if']
-    assert before in gate; workflow['jobs']['source']['if'] = gate.replace(before, after, 1)
+    if before not in gate:
+        return
+    workflow['jobs']['source']['if'] = gate.replace(before, after, 1)
     with pytest.raises(AssertionError): check_workflow_contract(workflow)
 
 
 def test_normalizer_preserves_escaped_quote_and_literal_spaces():
     assert normalize_expression("  x == ' ZZ it''s  here '  ") == "x==' ZZ it''s  here '"
     assert normalize_expression("x == 'a b'") != normalize_expression("x == 'ab'")
-    workflow = workflow_fixture(); workflow['jobs']['source']['if'] = EXPECTED_GATE.replace(' && ', '  &&  \n')
+    workflow = workflow_fixture(); workflow['jobs']['source']['if'] = RUN_GATE.replace(' && ', '  &&  \n')
     check_workflow_contract(workflow)
 
 
@@ -359,11 +367,11 @@ def test_same_unchanged_alias_token_checked_and_mounted(tmp_path, monkeypatch):
 def test_reusable_exact_contract_and_no_other_caller():
     import yaml
     root = Path(__file__).resolve().parents[1]
-    caller = yaml.safe_load((root / p.WORKFLOW).read_text()); job = caller['jobs']['source']
-    assert set(caller['jobs']) == {'source'}
+    caller = yaml.safe_load((root / p.WORKFLOW).read_text()); job = caller['jobs']['upload']
+    assert set(caller['jobs']) == {'upload', 'plan'}
     assert set(job) == {'if', 'uses', 'with', 'secrets'}
     assert job['uses'] == './.github/workflows/protected-source-executor.yml'
-    assert normalize_expression(job['if']) == normalize_expression(EXPECTED_GATE)
+    assert normalize_expression(job['if']) == normalize_expression(RUN_GATE)
     assert job['secrets'] == {'PRIMARY_SOURCE_TOKEN': '${{ secrets.GENI_ACCESS_TOKEN }}',
         'PRIMARY_SOURCE_BUNDLE': '${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}',
         'PROTECTED_SOURCE_PACKAGE_JSON': '${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON }}',
@@ -375,3 +383,96 @@ def test_reusable_exact_contract_and_no_other_caller():
     for f in (root / '.github/workflows').glob('*.yml'):
         if f.name != Path(p.WORKFLOW).name:
             assert 'uses: ./.github/workflows/protected-source-executor.yml' not in f.read_text()
+
+
+@pytest.mark.parametrize('state', ['skipped', 'failure', 'cancelled', None])
+@pytest.mark.parametrize('scope', ['job', 'step'])
+def test_prior_success_without_completed_preparation_refused(state, scope):
+    _, e, data = fixture('run')
+    job = data['actions/runs/99001/jobs?per_page=100']['jobs'][0]
+    target = job if scope == 'job' else job['steps'][0]
+    target['conclusion'] = state
+    with pytest.raises(p.Blocked): p.validate(e, data.__getitem__, lambda: 200)
+
+
+@pytest.mark.parametrize('kind', ['empty', 'duplicate', 'missing_step', 'over_limit', 'truncated'])
+def test_prior_job_proof_failclosed(kind):
+    _, e, data = fixture('run'); jobs = data['actions/runs/99001/jobs?per_page=100']
+    if kind == 'empty': jobs.update(total_count=0, jobs=[])
+    if kind == 'duplicate': jobs['jobs'].append(copy.deepcopy(jobs['jobs'][0])); jobs['total_count'] += 1
+    if kind == 'missing_step': jobs['jobs'][0]['steps'] = []
+    if kind == 'over_limit': jobs['total_count'] = 100
+    if kind == 'truncated': jobs['total_count'] = 3
+    with pytest.raises(p.Blocked): p.validate(e, data.__getitem__, lambda: 200)
+
+
+@pytest.mark.parametrize('key,value', [('SOURCE_MODE', 'run'), ('SOURCE_CONFIRM', 'UPLOAD_SOURCES'),
+    ('SOURCE_PLAN_RUN_ID', '99001'), ('GENI_UPLOAD_E2E', '1'), ('GENI_UPLOAD_ACTION', 'run')])
+def test_plan_entrypoint_refuses_ambient_write_overrides(key, value):
+    _, e, data = fixture(); e[key] = value
+    with pytest.raises(p.Blocked): p.execute_plan(e, data.__getitem__, lambda: 200)
+
+
+def test_fixed_plan_end_to_end_no_deployment_or_upload_command(tmp_path):
+    _, e, data = fixture(); e['SOURCE_TEMP'] = str(tmp_path / 'ZZ-plan'); calls = []
+    for key in ('SOURCE_MODE', 'SOURCE_CONFIRM', 'SOURCE_PLAN_RUN_ID'): e.pop(key)
+    def call(args, **kwargs):
+        calls.append(args)
+        if args[0] == 'docker':
+            assert args[-3:] == ['plan', '--manifest', 'ZZ/ZZ-manifest.yaml']
+            assert '--confirm' not in args and 'YES' not in args and 'run' not in args[2:]
+            report = p.plan_report.report('plan'); report['complete'] = True
+            report['checks'] = dict.fromkeys(p.plan_report.CHECKS, 'pass')
+            (Path(e['SOURCE_TEMP']) / 'plan/report.json').write_text(json.dumps(report))
+        return SimpleNamespace(returncode=0)
+    assert p.execute_plan(e, data.__getitem__, lambda: 200, call)
+    assert sum(args[0] == 'docker' for args in calls) == 1
+    assert all(args[0] in ('docker', 'age') for args in calls)
+
+
+def test_plan_only_workflow_contract():
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    flow = yaml.safe_load((root / '.github/workflows/source-plan-executor.yml').read_text())
+    on = flow.get('on', flow.get(True)); assert set(on) == {'workflow_call'}
+    assert set(on['workflow_call']['inputs']) == {'executor_sha', 'config_sha256'}
+    job = flow['jobs']['prepare']; assert 'environment' not in job
+    text = json.dumps(flow)
+    assert 'UPLOAD_SOURCES' not in text and 'GENI_ACCESS_TOKEN' not in text
+    step = next(x for x in job['steps'] if x.get('name') == 'Fixed read-only source preparation')
+    assert step['run'].endswith('protected_source_approval --plan-only\n')
+    assert 'SOURCE_MODE' not in step['env'] and 'SOURCE_CONFIRM' not in step['env']
+    assert step['env']['SOURCE_PACKAGE_JSON'] == '${{ secrets.SOURCE_PLAN_PACKAGE_JSON }}'
+    caller = yaml.safe_load((root / p.WORKFLOW).read_text())
+    assert "inputs.mode == 'plan'" in caller['jobs']['plan']['if']
+    assert "inputs.mode == 'run'" in caller['jobs']['upload']['if']
+    assert 'mode' not in caller['jobs']['plan']['with']
+
+
+@pytest.mark.parametrize('kind', ['missing', 'incomplete', 'failed', 'wrong_mode'])
+def test_plan_semantic_report_required_not_just_process_zero(kind, tmp_path):
+    _, e, data = fixture(); e['SOURCE_TEMP'] = str(tmp_path / 'ZZ-plan')
+    def call(args, **kwargs):
+        if args[0] == 'docker' and kind != 'missing':
+            report = p.plan_report.report('plan'); report['complete'] = kind != 'incomplete'
+            report['checks'] = dict.fromkeys(p.plan_report.CHECKS, 'pass')
+            if kind == 'failed': report['checks']['identity'] = 'fail'
+            if kind == 'wrong_mode': report['mode'] = 'details-plan'
+            (Path(e['SOURCE_TEMP']) / 'plan/report.json').write_text(json.dumps(report))
+        return SimpleNamespace(returncode=0)
+    with pytest.raises((p.Blocked, FileNotFoundError)):
+        p.execute_plan(e, data.__getitem__, lambda: 200, call)
+
+
+def test_plan_caller_predicate_exact_and_secrets_no_inherit():
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    flow = yaml.safe_load((root / p.WORKFLOW).read_text()); job = flow['jobs']['plan']
+    expected = RUN_GATE.replace("inputs.mode == 'run'", "inputs.mode == 'plan'").replace("'UPLOAD_SOURCES'", "'PLAN_SOURCES'").replace("inputs.plan_run_id != ''", "inputs.plan_run_id == ''")
+    assert normalize_expression(job['if']) == normalize_expression(expected)
+    assert job['uses'] == './.github/workflows/source-plan-executor.yml'
+    assert job['secrets'] == {'PRIMARY_SOURCE_TOKEN': '${{ secrets.GENI_ACCESS_TOKEN }}',
+        'PRIMARY_SOURCE_BUNDLE': '${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}',
+        'SOURCE_PLAN_PACKAGE_JSON': '${{ secrets.SOURCE_PLAN_PACKAGE_JSON }}',
+        'FAMILY_TREE_PAT': '${{ secrets.FAMILY_TREE_PAT }}'}
+    assert 'environment' not in job

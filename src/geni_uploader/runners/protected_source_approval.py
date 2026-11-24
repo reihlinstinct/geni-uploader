@@ -5,10 +5,12 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 import urllib.request
 from pathlib import Path
 
+from geni_uploader.presentation import plan_report
 from geni_uploader.runners import custody_preflight as custody
 
 IMAGE = 'ghcr.io/reihlinstinct/geni-uploader@sha256:2fa466f87e549d03a0a3e406047e3c733d1efdb582956c066b9530576c96c254'
@@ -94,6 +96,16 @@ def validate(env, get, clock):
                 and prior['head_sha'] == executor and prior['head_branch'] == 'master'
                 and prior['path'] == WORKFLOW and prior['workflow_id'] == current['workflow_id']
                 and prior['display_title'] == title('plan', digest, executor))
+        jobs = get('actions/runs/' + prior_id + '/jobs?per_page=100')
+        require(type(jobs['total_count']) is int and 0 < jobs['total_count'] < 100
+                and len(jobs['jobs']) == jobs['total_count'])
+        prepared = [j for j in jobs['jobs'] if j['name'] == 'plan / prepare']
+        require(len(prepared) == 1 and prepared[0]['status'] == 'completed'
+                and prepared[0]['conclusion'] == 'success')
+        steps = [step for step in prepared[0]['steps']
+                 if step['name'] == 'Fixed read-only source preparation']
+        require(len(steps) == 1 and steps[0]['status'] == 'completed'
+                and steps[0]['conclusion'] == 'success')
         at = datetime.datetime.fromisoformat(prior['updated_at']).timestamp()
         require(0 <= clock() - at <= 86400)
         # The shared non-cancelling source concurrency serializes this check
@@ -110,6 +122,7 @@ def validate(env, get, clock):
 
 def github_get(token, path):
     require(re.fullmatch(r'actions/runs/[1-9][0-9]{0,19}', path)
+            or re.fullmatch(r'actions/runs/[1-9][0-9]{0,19}/jobs\?per_page=100', path)
             or path in ('environments/father-create',
                         'environments/father-create/deployment-branch-policies')
             or re.fullmatch(r'actions/workflows/protected-source-approval\.yml/runs\?event=workflow_dispatch&per_page=100&created=%3E%3D[0-9TZ:.-]+', path))
@@ -164,6 +177,10 @@ def ready_primary_pair(env):
 
 def execute(env, get, clock, call=subprocess.run):
     c, mode = validate(env, get, clock)
+    return operate(env, c, mode, call)
+
+
+def operate(env, c, mode, call, plan_only=False):
     token = ready_primary_pair(env)
     temp = Path(env['SOURCE_TEMP'])
     require(temp.is_absolute() and not temp.exists())
@@ -180,7 +197,8 @@ def execute(env, get, clock, call=subprocess.run):
     status = 1
     try:
         with (temp / 'raw.log').open('wb') as log:
-            status = call(command(c, mode, temp), stdout=log, stderr=subprocess.STDOUT,
+            argv = command(c, 'plan', temp) if plan_only else command(c, mode, temp)
+            status = call(argv, stdout=log, stderr=subprocess.STDOUT,
                           check=False).returncode
     finally:
         # Encryption failures are fatal, never leak captured output to public logs.
@@ -190,13 +208,31 @@ def execute(env, get, clock, call=subprocess.run):
                 call(['age', '-r', c['recipient'], '-o', str(temp / 'encrypted' / dest), str(source)],
                      check=True, capture_output=True)
     require(status == 0)
+    if plan_only:
+        report = plan_report.validate(json.loads((temp / 'plan/report.json').read_text()))
+        require(report['mode'] == 'plan' and report['complete'] is True
+                and all(x in ('pass', 'not_required') for x in report['checks'].values()))
     return True
+
+
+def execute_plan(env, get, clock, call=subprocess.run):
+    # No caller-controlled mode, confirmation, prior proof or ambient action.
+    for key, value in (('SOURCE_MODE', 'plan'), ('SOURCE_CONFIRM', 'PLAN_SOURCES'),
+                       ('SOURCE_PLAN_RUN_ID', '')):
+        require(key not in env or env[key] == value)
+    require(not any(key.startswith('GENI_UPLOAD_') for key in env))
+    fixed = dict(env, SOURCE_MODE='plan', SOURCE_CONFIRM='PLAN_SOURCES', SOURCE_PLAN_RUN_ID='')
+    c, mode = validate(fixed, get, clock)
+    require(mode == 'plan')
+    return operate(fixed, c, 'plan', call, plan_only=True)
 
 
 def main():
     try:
         env = os.environ
-        execute(env, lambda path: github_get(env['GITHUB_TOKEN'], path), time.time)
+        require(sys.argv[1:] in ([], ['--plan-only']))
+        runner = execute_plan if sys.argv[1:] == ['--plan-only'] else execute
+        runner(env, lambda path: github_get(env['GITHUB_TOKEN'], path), time.time)
         print('source operation complete; inspect encrypted evidence before any further approval')
         return 0
     except Exception:  # noqa: BLE001 - external content never reaches public output
