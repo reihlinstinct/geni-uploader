@@ -11,8 +11,18 @@ from geni_uploader.runners import custody_preflight as custody
 from geni_uploader.runners import primary_household_read as reader
 from geni_uploader.runners import protected_source_approval as gate
 from geni_uploader.runners.geni_protected_household_create import (
-    HTTPS, IO, PrivateGit, ScopedVendor, Store, canonical, config, core, decode,
-    encrypt, setup_failure, sha,
+    HTTPS,
+    IO,
+    PrivateGit,
+    ScopedVendor,
+    Store,
+    canonical,
+    config,
+    core,
+    decode,
+    encrypt,
+    setup_failure,
+    sha,
 )
 
 WORKFLOW = '.github/workflows/primary-household-create.yml'
