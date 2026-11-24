@@ -139,7 +139,10 @@ merge status, pinned policy version, timezone-aware past observation time,
 real boolean custody flags), refuses contradictory flags
 (`credential_storage_only: true` with `upload_ready: true`), and refuses any
 custody-only attestation. An attestation is accepted as upload-ready only
-after the supplied access token is bound live, read-only, to the attested
+when its policy pin is the reviewed upload-readiness version
+(`pinned-primary-upload-ready-v1`), its custody flags are consistent
+(`credential_storage_only: false`, `upload_ready: true`), and the supplied
+access token is bound live, read-only, to the attested
 owner node. Legacy strict bundles without an attestation key are unchanged
 and never probed; a present-but-null attestation is malformed, not legacy.
 Never print or commit bundle contents; the bundle

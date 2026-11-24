@@ -101,6 +101,9 @@ function config(env) {
   if (env.PRIMARY_ALLOW_UNKNOWN_MERGE !== undefined && env.PRIMARY_ALLOW_UNKNOWN_MERGE !== "true") fail();
   if (env.PRIMARY_ALLOW_UNKNOWN_MERGE === "true" &&
       (!/^profile-[0-9]{1,30}$/.test(env.PRIMARY_OWNER_NODE || "") || env.DISCOVERY_ONLY === "true")) fail();
+  if (env.PRIMARY_ALLOW_UPLOAD_READY !== undefined && env.PRIMARY_ALLOW_UPLOAD_READY !== "true") fail();
+  if (env.PRIMARY_ALLOW_UPLOAD_READY === "true" &&
+      (!/^profile-[0-9]{1,30}$/.test(env.PRIMARY_OWNER_NODE || "") || env.DISCOVERY_ONLY === "true")) fail();
   const origin = new URL(env.CALLBACK_ORIGIN);
   // Enabling any additional destination also pins primary, preventing a wrong
   // button/account from replacing the existing primary connection.
@@ -365,6 +368,10 @@ export class OneTimeState {
         (data.payload?.purpose === "connect" && !Object.hasOwn(CONNECTIONS, data.payload.destination)) ||
         (data.payload?.destination !== undefined &&
           !Object.hasOwn(CONNECTIONS, data.payload.destination)) ||
+        (data.payload?.mode !== undefined &&
+          (data.payload.mode !== "ready" ||
+            data.payload.purpose !== "connect" ||
+            data.payload.destination !== "primary")) ||
         (data.payload?.verifier !== undefined &&
           !/^[a-f0-9]{64}$/.test(data.payload.verifier)) ||
         !/^[a-f0-9]{64}$/.test(data.binding)
@@ -508,17 +515,19 @@ export async function handle(
         '<h1>Connect isolated secondary only</h1><p>Primary connection is disabled. Credential storage only, no upload or profile creation. Merge status may remain unknown.</p><form method="post" action="/connections/secondary/start"><button>Connect secondary (isolated)</button></form>',
         200, { "referrer-policy": "strict-origin" });
       return page(
-        '<h1>Choose connection</h1><p>Confirm the intended Geni account in your own browser. Each fixed destination is separate. No automatic account detection.</p><form method="post" action="/start"><button>Connect primary</button></form><form method="post" action="/connections/secondary/start"><button>Connect secondary (isolated)</button></form><form method="post" action="/connections/tertiary/start"><button>Connect tertiary (isolated)</button></form>',
+        '<h1>Choose connection</h1><p>Confirm the intended Geni account in your own browser. Each fixed destination is separate. No automatic account detection.</p><form method="post" action="/start"><button>Connect primary</button></form><form method="post" action="/start-ready"><button>Connect primary and enable uploads</button></form><p>Enable uploads: the stored primary credential becomes usable by runs you dispatch yourself. Merge status may remain unknown. Choose "Connect primary" for credential storage only.</p><form method="post" action="/connections/secondary/start"><button>Connect secondary (isolated)</button></form><form method="post" action="/connections/tertiary/start"><button>Connect tertiary (isolated)</button></form>',
         200,
         { "referrer-policy": "strict-origin" },
       );
     }
     const selectedPath = url.pathname.match(/^\/connections\/([a-z]+)\/start$/);
-    if (request.method === "POST" && (url.pathname === "/start" || selectedPath || url.pathname === "/discover/start")) {
+    if (request.method === "POST" && (url.pathname === "/start" || url.pathname === "/start-ready" || selectedPath || url.pathname === "/discover/start")) {
       const discovery = url.pathname === "/discover/start";
       if (discovery !== (env.DISCOVERY_ONLY === "true")) fail();
       if (url.search) fail();
-      const destination = discovery ? undefined : url.pathname === "/start" ? "primary" : selectedPath[1];
+      const readyMode = url.pathname === "/start-ready";
+      if (readyMode && env.PRIMARY_ALLOW_UPLOAD_READY !== "true") fail();
+      const destination = discovery ? undefined : (url.pathname === "/start" || readyMode) ? "primary" : selectedPath[1];
       if (!discovery && (!Object.hasOwn(CONNECTIONS, destination) || (selectedPath && destination === "primary"))) fail();
       if (!discovery && env.SECONDARY_ONLY === "true" && destination !== "secondary") fail();
       const selected = CONNECTIONS[destination];
@@ -528,7 +537,7 @@ export async function handle(
       const nonce = random();
       const cookie = random();
       diagnostic.stage = "geni-state-issue";
-      await stateRequest(env, nonce, "issue", subject, await digest(cookie), discovery ? { purpose: "discover" } : { purpose: "connect", destination });
+      await stateRequest(env, nonce, "issue", subject, await digest(cookie), discovery ? { purpose: "discover" } : { purpose: "connect", destination, ...(readyMode ? { mode: "ready" } : {}) });
       const target = new URL(GENI + "authorize");
       target.search = new URLSearchParams({
         client_id: env.GENI_CLIENT_ID,
@@ -572,6 +581,9 @@ export async function handle(
         await digest(cookie),
       );
       if (!saved || !["connect", "discover"].includes(saved.purpose)) fail();
+      if (saved.mode !== undefined && saved.mode !== "ready") fail();
+      const readyMode = saved.mode === "ready";
+      if (readyMode && (saved.purpose !== "connect" || saved.destination !== "primary" || env.PRIMARY_ALLOW_UPLOAD_READY !== "true")) fail();
       const discovery = saved.purpose === "discover";
       if (discovery !== (env.DISCOVERY_ONLY === "true")) fail();
       if (discovery ? saved.destination !== undefined : !Object.hasOwn(CONNECTIONS, saved.destination)) fail();
@@ -655,14 +667,15 @@ export async function handle(
         if (owner.id !== expected || (!unknownAllowed && owner.merge_pending !== false) ||
             (owner.merged_into !== undefined && owner.merged_into !== null) ||
             owner.results !== undefined) fail();
-        if (saved.destination === "secondary" ||
+        if (saved.destination === "secondary" || readyMode ||
             (saved.destination === "primary" && env.PRIMARY_ALLOW_UNKNOWN_MERGE === "true")) ownerAttestation = {
           owner_node: expected,
           merge_status: unknownAllowed ? "unknown" : "explicit_false",
           observed_at: new Date().toISOString(),
-          policy_version: saved.destination === "primary" ? "pinned-primary-custody-v1" : "pinned-secondary-custody-v1",
-          credential_storage_only: true,
-          upload_ready: false,
+          policy_version: readyMode ? "pinned-primary-upload-ready-v1"
+            : saved.destination === "primary" ? "pinned-primary-custody-v1" : "pinned-secondary-custody-v1",
+          credential_storage_only: !readyMode,
+          upload_ready: readyMode,
         };
       }
       const bundle = {

@@ -30,7 +30,8 @@ ATTESTATION_KEYS = {
     "upload_ready",
 }
 MERGE_STATUSES = {"unknown", "explicit_false"}
-POLICY_VERSIONS = {"pinned-primary-custody-v1", "pinned-secondary-custody-v1"}
+POLICY_VERSIONS = {"pinned-primary-custody-v1", "pinned-secondary-custody-v1",
+                   "pinned-primary-upload-ready-v1"}
 TOKEN_SHAPE = re.compile(r"[A-Za-z0-9._~-]{8,4096}\Z")
 OWNER_SHAPE = re.compile(r"profile-[0-9]{1,30}\Z")
 OBSERVED_AT_SKEW_SECONDS = 300

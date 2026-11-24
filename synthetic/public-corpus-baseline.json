@@ -578,164 +578,134 @@
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 731,
+   "line": 742,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 731,
+   "line": 742,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 731,
+   "line": 742,
    "value": "profile-99124",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 767,
+   "line": 778,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 767,
+   "line": 778,
    "value": "profile-99555",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 768,
+   "line": 779,
    "value": "profile-2",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 768,
+   "line": 779,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 769,
+   "line": 780,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 771,
+   "line": 782,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 771,
+   "line": 782,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 787,
+   "line": 798,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 787,
+   "line": 798,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 799,
+   "line": 810,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 800,
+   "line": 811,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 807,
+   "line": 818,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 807,
+   "line": 818,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 813,
+   "line": 824,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 827,
+   "line": 838,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 842,
+   "line": 853,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 871,
+   "line": 882,
    "value": "profile-99555",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 894,
+   "line": 905,
    "value": "profile-99555",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 904,
+   "line": 915,
    "value": "profile-99555",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 908,
-   "value": "profile-99123",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 910,
-   "value": "profile-99123",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 912,
-   "value": "profile-99555",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 913,
-   "value": "profile-99123",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 916,
-   "value": "profile-99123",
    "class": "structured-id"
   },
   {
@@ -746,98 +716,92 @@
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 919,
+   "line": 921,
+   "value": "profile-99123",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 923,
    "value": "profile-99555",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 920,
+   "line": 924,
+   "value": "profile-99123",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 927,
+   "value": "profile-99123",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 930,
+   "value": "profile-99123",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 930,
    "value": "profile-99555",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 922,
+   "line": 931,
+   "value": "profile-99555",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 933,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 922,
+   "line": 933,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 935,
+   "line": 946,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 938,
+   "line": 949,
    "value": "profile-99123",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 941,
-   "value": "profile-99123",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 944,
-   "value": "profile-99000",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 947,
-   "value": "profile-99000",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 950,
-   "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
    "line": 952,
-   "value": "profile-99000",
+   "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 952,
-   "value": "profile-99555",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 956,
+   "line": 955,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
    "line": 958,
-   "value": "profile-99123",
+   "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 958,
-   "value": "profile-99555",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 962,
-   "value": "profile-99123",
+   "line": 961,
+   "value": "profile-99000",
    "class": "structured-id"
   },
   {
@@ -848,8 +812,8 @@
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 964,
-   "value": "profile-99124",
+   "line": 963,
+   "value": "profile-99555",
    "class": "structured-id"
   },
   {
@@ -860,13 +824,67 @@
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 970,
+   "line": 971,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 974,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 978,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 999,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 979,
+   "line": 999,
+   "value": "profile-99555",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 1003,
+   "value": "profile-99123",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 1004,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 1005,
+   "value": "profile-99124",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 1008,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 1011,
+   "value": "profile-99123",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 1020,
    "value": "profile-99123",
    "class": "structured-id"
   },
@@ -2138,31 +2156,31 @@
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 215,
+   "line": 239,
    "value": "profile-1188",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 242,
+   "line": 266,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 260,
+   "line": 284,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 270,
+   "line": 294,
    "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "tests/test_custody_preflight.py",
-   "line": 277,
+   "line": 301,
    "value": "profile-99000",
    "class": "structured-id"
   },

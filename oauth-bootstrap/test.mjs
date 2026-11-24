@@ -724,6 +724,17 @@ async function beginConnection(e, destination) {
     cookie: r.headers.get('set-cookie').split(';')[0] + '; ' + await session() };
 }
 
+async function beginReady(e) {
+  const r = await handle(request('/start-ready', {
+    method: 'POST', headers: { Origin: origin, Cookie: await session() },
+  }), e, { fetcher: nofetch });
+  assert.equal(r.status, 303);
+  const u = new URL(r.headers.get('location'));
+  assert.equal(u.searchParams.get('redirect_uri'), origin + '/callback');
+  return { state: u.searchParams.get('state'),
+    cookie: r.headers.get('set-cookie').split(';')[0] + '; ' + await session() };
+}
+
 for (const destination of ['secondary', 'tertiary']) {
   test(destination + ' writes only its fixed isolated destination after owner proof', async () => {
     await sodium.ready;
@@ -920,8 +931,8 @@ test('missing merge flag still rejects pinned credential storage before writer',
  const r=await handle(request('/callback?code=ZZCODE&state='+b.state,{headers:{Cookie:b.cookie}}),e,{fetcher:async u=>{calls++;if(u.includes('request_token'))return Response.json({access_token:'ZZACCESS',refresh_token:'ZZREFRESH',expires_in:600});assert.equal(u,'https://www.geni.com/api/profile?fields=id,merge_pending,merged_into');return Response.json({id:'profile-99555'});}});assert.equal(r.status,400);assert.equal(calls,2);
 });
 const custodyEnv = () => ({...setup(),PRIMARY_OWNER_NODE:'profile-99000',SECONDARY_OWNER_NODE:'profile-99123',SECONDARY_ALLOW_UNKNOWN_MERGE:'true'});
-async function custodyCallback(e, owner, destination='secondary', failWrite=0) {
- await sodium.ready;const key=sodium.crypto_box_keypair(),b=destination==='primary'?await begin(e):await beginConnection(e,destination),writes=[],calls=[];
+async function custodyCallback(e, owner, destination='secondary', failWrite=0, beginFn=null) {
+ await sodium.ready;const key=sodium.crypto_box_keypair(),b=beginFn?await beginFn(e):destination==='primary'?await begin(e):await beginConnection(e,destination),writes=[],calls=[];
  const r=await handle(request('/callback?code=ZZCODE&state='+b.state,{headers:{Cookie:b.cookie}}),e,{fetcher:async(u,o)=>{
  calls.push(u);assert.equal(o.redirect,'manual');
  if(u.endsWith('request_token'))return Response.json({access_token:'ZZACCESS',refresh_token:'ZZREFRESH',expires_in:600});
@@ -954,6 +965,36 @@ for(const owner of [{id:'profile-99555'},{id:'profile-99000',merge_pending:null}
 });
 for(const n of [1,2,3])test('primary custody partial write stops, attestation remains in attempted bundles '+n,async()=>{
  const {r,writes}=await custodyCallback({...custodyEnv(),PRIMARY_ALLOW_UNKNOWN_MERGE:'true'},{id:'profile-99000'},'primary',n);assert.equal(r.status,400);assert.equal(writes.length,n);assert.equal(JSON.parse(writes[0].value).owner_attestation.merge_status,'unknown');
+});
+const readyEnv = () => ({...custodyEnv(),PRIMARY_ALLOW_UNKNOWN_MERGE:'true',PRIMARY_ALLOW_UPLOAD_READY:'true'});
+test('primary upload-ready opt-in writes ready attestation in pending and finalized bundles',async()=>{
+ const {r,writes}=await custodyCallback(readyEnv(),{id:'profile-99000'},'primary',0,beginReady);assert.equal(r.status,303);
+ assert.deepEqual(writes.map(x=>x.name),['GENI_OAUTH_REFRESH_BUNDLE','GENI_ACCESS_TOKEN','GENI_OAUTH_REFRESH_BUNDLE']);
+ const pending=JSON.parse(writes[0].value),final=JSON.parse(writes[2].value);assert.deepEqual(pending.owner_attestation,final.owner_attestation);const a=final.owner_attestation;
+ assert.deepEqual(Object.keys(a).sort(),['credential_storage_only','merge_status','observed_at','owner_node','policy_version','upload_ready']);assert.equal(a.owner_node,'profile-99000');assert.equal(a.merge_status,'unknown');assert.equal(a.credential_storage_only,false);assert.equal(a.upload_ready,true);assert.equal(a.policy_version,'pinned-primary-upload-ready-v1');assert.ok(Number.isFinite(Date.parse(a.observed_at)));
+});
+test('primary upload-ready never falls back to a legacy unattested bundle',async()=>{
+ const e=readyEnv();delete e.PRIMARY_ALLOW_UNKNOWN_MERGE;
+ const {r,writes}=await custodyCallback(e,{id:'profile-99000',merge_pending:false},'primary',0,beginReady);assert.equal(r.status,303);const a=JSON.parse(writes[2].value).owner_attestation;
+ assert.equal(a.policy_version,'pinned-primary-upload-ready-v1');assert.equal(a.merge_status,'explicit_false');assert.equal(a.upload_ready,true);assert.equal(a.credential_storage_only,false);
+});
+test('upload-ready mode requires its own server opt-in at start',async()=>{
+ for(const e of [custodyEnv(),{...custodyEnv(),PRIMARY_ALLOW_UPLOAD_READY:'false'},{...readyEnv(),DISCOVERY_ONLY:'true'},{...custodyEnv(),PRIMARY_ALLOW_UPLOAD_READY:'true',PRIMARY_OWNER_NODE:undefined}]) {
+  const r=await handle(request('/start-ready',{method:'POST',headers:{Origin:origin,Cookie:await session()}}),e,{fetcher:nofetch});assert.equal(r.status,400);
+ }
+});
+test('upload-ready opt-in removed mid-flight stops the callback before any write',async()=>{
+ const e=readyEnv();const b=await beginReady(e);delete e.PRIMARY_ALLOW_UPLOAD_READY;
+ const r=await handle(request('/callback?code=ZZCODE&state='+b.state,{headers:{Cookie:b.cookie}}),e,{fetcher:nofetch});assert.equal(r.status,400);
+});
+test('tampered unknown mode in stored state stops the callback',async()=>{
+ const e=readyEnv(),b=await begin(e);e.OAUTH_STATES.entries.get('entry').payload={purpose:'connect',destination:'primary',mode:'pending'};
+ const r=await handle(request('/callback?code=ZZCODE&state='+b.state,{headers:{Cookie:b.cookie}}),e,{fetcher:nofetch});assert.equal(r.status,400);
+});
+test('upload-ready mode cannot be forged through state issuance validation',async()=>{
+ for(const payload of [{purpose:'connect',destination:'primary',mode:'custody'},{purpose:'connect',destination:'secondary',mode:'ready'},{purpose:'discover',mode:'ready'},{purpose:'connect',destination:'primary',mode:'READY'}]) {
+  const one=states().one;await assert.rejects(one.fetch(new Request('https://state.invalid/issue',{method:'POST',body:JSON.stringify({subject:'ZZSUBJECT',binding:'a'.repeat(64),payload})})));
+ }
 });
 for(const owner of [{id:'profile-99555'},{id:'profile-99123',merge_pending:null},{id:'profile-99123',merge_pending:true},{id:'profile-99123',merge_pending:'false'},{id:'profile-99123',merge_pending:0},{id:'profile-99123',merged_into:null},{id:'profile-99123',merged_into:''},{id:'profile-99123',merged_into:'profile-99555'},{id:'profile-99123',results:[]}])test('secondary unknown opt-in still rejects invalid owner evidence '+JSON.stringify(owner),async()=>{
  const {r,writes,calls}=await custodyCallback(custodyEnv(),owner);assert.equal(r.status,400);assert.equal(writes.length,0);assert.equal(calls.length,2);

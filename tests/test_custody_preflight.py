@@ -158,6 +158,30 @@ def test_policy_version_must_be_pinned_known_value():
         assert code == 2  # known policy, still custody-only
 
 
+def test_upload_ready_policy_pin_accepted_only_with_consistent_flags_and_binding():
+    code, line = cp.verdict(
+        bundle(owner_attestation=ready_attestation(policy_version="pinned-primary-upload-ready-v1")),
+        access_token=TOKEN, owner_lookup=lambda _t: OWNER)
+    assert code == 0 and "owner bound" in line
+    assert_silent(line)
+
+
+def test_ready_policy_pin_does_not_override_custody_flags():
+    code, _ = cp.verdict(
+        bundle(owner_attestation=attestation(policy_version="pinned-primary-upload-ready-v1")),
+        access_token=TOKEN, owner_lookup=fail_lookup)
+    assert code == 2  # custody flags dominate the policy pin
+
+
+def test_ready_policy_pin_contradictory_flags_refused():
+    code, line = cp.verdict(
+        bundle(owner_attestation=attestation(policy_version="pinned-primary-upload-ready-v1",
+                                             upload_ready=True)),
+        access_token=TOKEN, owner_lookup=fail_lookup)
+    assert code == 3 and "contradictory" in line
+    assert_silent(line)
+
+
 def test_custody_flags_must_be_real_booleans():
     for field, value in (("credential_storage_only", "true"), ("credential_storage_only", 1),
                          ("upload_ready", "false"), ("upload_ready", 0), ("upload_ready", None)):
