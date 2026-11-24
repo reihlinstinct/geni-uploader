@@ -256,7 +256,7 @@ test(
               GENI_CLIENT_ID: "ZZCLIENT",
               GENI_APP_SECRET: "ZZSECRET",
               GITHUB_WRITER: "ZZWRITER",
-              PRIMARY_OWNER_NODE: "profile-99000",
+              PRIMARY_OWNER_NODE: "profile-990001",
               PRIMARY_ALLOW_UPLOAD_READY: "true",
               OAUTH_STATES: {
                 idFromName: (x) => x,
