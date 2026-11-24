@@ -12,6 +12,7 @@ export const CONNECTIONS = Object.freeze({
     expectedOwner: "TERTIARY_OWNER_NODE" }),
 });
 const COOKIE = "__Host-oauth-bind";
+const RECEIPT_COOKIE = "__Host-connection-receipt";
 const LOGIN_COOKIE = "__Host-login-bind";
 const SESSION_COOKIE = "__Host-bootstrap-session";
 const secureHeaders = {
@@ -166,6 +167,30 @@ async function identity(request, env, cfg) {
   )
     fail();
   return payload.sub + ":" + payload.jti;
+}
+// Historical acknowledgement only: GitHub secrets are write-only to this producer.
+async function completionReceipt(env, cfg, subject, destination, mode, transaction) {
+  return new SignJWT({ destination, mode, transaction, outcome: "api-accepted" })
+    .setProtectedHeader({ alg: "HS256" }).setSubject(subject)
+    .setIssuer(cfg.origin).setAudience("connection-receipt")
+    .setIssuedAt().setExpirationTime("10m").sign(sessionKey(env));
+}
+async function completionPage(request, env, cfg, subject) {
+  const { payload } = await jwtVerify(cookieValue(request, RECEIPT_COOKIE), sessionKey(env), {
+    algorithms: ["HS256"], issuer: cfg.origin, audience: "connection-receipt",
+    maxTokenAge: "10m", requiredClaims: ["exp", "iat", "sub"],
+  });
+  if (payload.sub !== subject || payload.outcome !== "api-accepted" ||
+      !Object.hasOwn(CONNECTIONS, payload.destination) ||
+      !["ready", "custody"].includes(payload.mode) ||
+      (payload.mode === "ready" && payload.destination !== "primary") ||
+      !/^[a-f0-9]{64}$/.test(payload.transaction)) fail();
+  const label = payload.mode === "ready" ? "Primary upload-ready request" : "Credential-storage-only request";
+  return page("<h1>Connection request acknowledged</h1><p>" + label +
+    "</p><p>GitHub accepted all three secret writes for this completed request. " +
+    "This is a historical API acknowledgement, not secret readback or current readiness. " +
+    "A later connection can replace these credentials. A separate read-only consumer check " +
+    "must inspect the current state. Upload approval remains separate.</p>");
 }
 async function loginCallback(request, env, cfg, url, fetcher, diagnostic) {
   diagnostic.stage = "github-cookie";
@@ -545,14 +570,12 @@ export async function handle(
         redirect_uri: cfg.redirect,
         state: nonce,
       });
-      return page("", 303, {
+      const started = page("", 303, {
         location: target.href,
-        "set-cookie":
-          COOKIE +
-          "=" +
-          cookie +
-          "; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600",
+        "set-cookie": cookieHeader(COOKIE, cookie),
       });
+      started.headers.append("set-cookie", cookieHeader(RECEIPT_COOKIE, "", 0));
+      return started;
     }
     if (request.method === "GET" && url.pathname === "/callback") {
       diagnostic.stage = "geni-parameters";
@@ -715,16 +738,18 @@ export async function handle(
         diagnostic,
         "writer-finalize",
       );
-      return page("", 303, {
+      // Only after pending bundle, access token and finalized bundle PUT acceptance.
+      const receipt = await completionReceipt(env, cfg, subject, saved.destination,
+        readyMode ? "ready" : "custody", await digest(url.searchParams.get("state")));
+      const completed = page("", 303, {
         location: cfg.origin + "/complete",
-        "set-cookie":
-          COOKIE + "=; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=0",
+        "set-cookie": cookieHeader(COOKIE, "", 0),
       });
+      completed.headers.append("set-cookie", cookieHeader(RECEIPT_COOKIE, receipt));
+      return completed;
     }
     if (request.method === "GET" && url.pathname === "/complete" && !url.search && env.DISCOVERY_ONLY !== "true")
-      return page(
-        "<h1>Authorization saved</h1><p>Next: a new human-approved plan. This page does not confirm account identity or upload safety.</p>",
-      );
+      return await completionPage(request, env, cfg, subject);
     return page("Not found", 404);
   } catch {
     return page(
@@ -732,6 +757,7 @@ export async function handle(
         (STAGES.has(diagnostic.stage) ? diagnostic.stage : "setup") +
         ".",
       400,
+      { "set-cookie": cookieHeader(RECEIPT_COOKIE, "", 0) },
     );
   }
 }
