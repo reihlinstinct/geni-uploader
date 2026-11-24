@@ -251,14 +251,14 @@ jobs:
             git fetch -q --depth 1 origin "$PRIVATE_REF" || exit 40
             git checkout -q FETCH_HEAD || exit 41
             mkdir -p logs || exit 42
-            cp "$CT" "logs/upload-log-run${GITHUB_RUN_NUMBER}-attempt${GITHUB_RUN_ATTEMPT}.age" || exit 43
+            cp "$CT" "logs/upload-log-run${GITHUB_RUN_NUMBER}-id${GITHUB_RUN_ID}-attempt${GITHUB_RUN_ATTEMPT}.age" || exit 43
             if [ -s "$RUNNER_TEMP/visual-plan.age" ]; then
               cp "$RUNNER_TEMP/visual-plan.age" \
-                "logs/visual-plan-run${GITHUB_RUN_NUMBER}-attempt${GITHUB_RUN_ATTEMPT}.age" || exit 43
+                "logs/visual-plan-run${GITHUB_RUN_NUMBER}-id${GITHUB_RUN_ID}-attempt${GITHUB_RUN_ATTEMPT}.age" || exit 43
             fi
             git add logs/ || exit 44
             git -c user.name="geni-uploader-action" -c user.email="geni-uploader-action@users.noreply.github.com" \
-              commit -qm "geni upload log (age-encrypted), run ${GITHUB_RUN_NUMBER} attempt ${GITHUB_RUN_ATTEMPT}" || exit 45
+              commit -qm "geni upload log (age-encrypted), run ${GITHUB_RUN_NUMBER} id ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT}" || exit 45
             # STOP on non-fast-forward: no force-push, no rebase - fail and
             # let a human/agent reconcile the private branch state.
             git push origin "HEAD:refs/heads/$PRIVATE_REF" || exit 46
