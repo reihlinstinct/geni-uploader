@@ -151,7 +151,7 @@ def test_workflow_gate_and_original_route_unchanged():
     # 2026-11-24 (#846, manager repair): hash bumped again; the custody-preflight
     # step now also receives GENI_ACCESS_TOKEN for the live owner binding on the
     # upload-ready path. Gate expression, container image pin and routes unchanged.
-    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == '0141ba1730c71029c52aa3986279dc27334f52792335789063f1c618e5620c0a'
+    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == '50591504f777b0e062616e52cfac0f593aa0c6d14f16a689346917f1e4cfb912'
     s = (root / p.WORKFLOW).read_text()
     for gate in ['environment: father-create', 'github.sha == inputs.executor_sha',
                  'github.run_attempt == 1', 'github.actor == \'reihlinstinct\'',

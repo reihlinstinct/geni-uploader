@@ -4,8 +4,13 @@ The contract is checked on the workflow text by `violations()`. Each mutation
 test removes or alters one control and asserts the contract reports it, so a
 weakened gate cannot pass by keeping a checksum green.
 """
+import os
 import re
+import subprocess
 from pathlib import Path
+
+import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 WF = ROOT / '.github' / 'workflows'
@@ -29,14 +34,14 @@ def load():
 
 
 def gate_line(text):
-    m = re.search(r'^\s+if: \$\{\{ (github\.repository.*) \}\}$', text, re.M)
+    m = re.search(r'^\s+if: \$\{\{ (github\.repository.*) \}\}$', text, re.MULTILINE)
     return m.group(1) if m else ''
 
 
 def violations(files):
     out = []
     callee = files[CALLEE]
-    if not all(part in gate_line(callee) for part in GATE_PARTS):
+    if gate_line(callee) != ' && '.join(GATE_PARTS):
         out.append('callee gate incomplete')
     if 'Validate mode and confirm' not in callee:
         out.append('callee mode validation missing')
@@ -45,14 +50,14 @@ def violations(files):
             out.append(f'callee allowlist lacks {mode}')
     call_block = callee.split('workflow_call:', 1)[1].split('permissions:', 1)[0]
     for name in SECRETS:
-        if not re.search(rf'^      {name}:\s*$', call_block, re.M):
+        if not re.search(rf'^      {name}: \{{required: true\}}$', call_block, re.MULTILINE):
             out.append(f'callee secret {name} not declared')
     for wname, (mode, confirm) in WRAPPERS.items():
         w = files[wname]
         on = w.split('on:', 1)[1].split('permissions:', 1)[0]
         if on.strip() != 'workflow_dispatch:':
             out.append(f'{wname}: has inputs or extra triggers')
-        if not all(part in gate_line(w) for part in GATE_PARTS):
+        if gate_line(w) != ' && '.join(GATE_PARTS):
             out.append(f'{wname}: gate incomplete')
         if f'      mode: {mode}\n' not in w:
             out.append(f'{wname}: mode not fixed to {mode}')
@@ -119,4 +124,33 @@ def test_broad_inherit_is_caught():
 
 def test_removing_mode_validation_or_a_secret_declaration_is_caught():
     assert mutated(CALLEE, 'Validate mode and confirm', 'Something else')
-    assert mutated(CALLEE, '      MANIFEST_PATH:\n        required: true\n', '')
+    assert mutated(CALLEE, '      MANIFEST_PATH: {required: true}\n', '')
+
+
+def test_extra_or_true_in_each_gate_is_caught():
+    for name in (CALLEE, *WRAPPERS):
+        assert mutated(name, 'github.run_attempt == 1 }}', 'github.run_attempt == 1 || true }}')
+
+
+def validation_script():
+    workflow = yaml.load(load()[CALLEE], Loader=yaml.BaseLoader)
+    return workflow['jobs']['upload']['steps'][0]['run']
+
+
+@pytest.mark.parametrize('mode', MODES)
+@pytest.mark.parametrize('confirm', ['', 'YES'])
+def test_allowlist_accepts_only_supported_inputs(mode, confirm):
+    result = subprocess.run(['bash', '-c', validation_script()],
+                            env={**os.environ, 'MODE': mode, 'CONFIRM': confirm},
+                            capture_output=True, check=False)
+    assert result.returncode == 0
+
+
+@pytest.mark.parametrize(('mode', 'confirm'), [('', ''), ('unknown', 'YES'),
+    ('plan; true', ''), ('PLAN', ''), ('run', 'yes'), ('run', 'YES; true'),
+    ('plan', 'NO'), ('plan', 'YES\n')])
+def test_executed_allowlist_rejects_invalid_inputs(mode, confirm):
+    result = subprocess.run(['bash', '-c', validation_script()],
+                            env={**os.environ, 'MODE': mode, 'CONFIRM': confirm},
+                            capture_output=True, check=False)
+    assert result.returncode != 0

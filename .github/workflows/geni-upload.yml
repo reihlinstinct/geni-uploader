@@ -1,16 +1,6 @@
 name: Geni source upload (container, protected logs)
-
-# Manual-only workflow: runs the PINNED public container image against the
-# private data repository. All identifying configuration (private repo URL,
-# ref, expected commit, manifest path) lives in Actions SECRETS - never in
-# this file, never in dispatch inputs. Everything the container prints is
-# captured to a file, encrypted to a recipient public key (age / X25519),
-# and the ciphertext is committed back to the private repo. The public
-# Actions log carries fixed-format lines only (exit code, yes/no markers).
-# mode=selftest is inert: loopback-only API base, synthetic sentinel data,
-# no real token, no real endpoints - it exists to prove billing, the
-# private clone, the capture/encryption envelope, and public-log silence.
-
+# Manual user-only dispatch; private configuration stays in secrets.
+# Output is captured and encrypted. See docs/one-click-upload-workflows.md.
 on:
   workflow_dispatch:
     inputs:
@@ -29,36 +19,20 @@ on:
         description: "type YES to allow uploads in run mode"
         default: ""
         required: false
-  # Called only by the two fixed-input wrappers (geni-upload-plan-approved.yml,
-  # geni-upload-run-approved.yml). The job gate below still requires the user
-  # actor and a workflow_dispatch event, which a called workflow inherits.
+  # Fixed-input wrappers inherit the caller dispatch event and actor.
   workflow_call:
     inputs:
-      mode:
-        required: true
-        type: string
-      visual_review:
-        type: boolean
-        default: false
-      confirm:
-        type: string
-        default: ""
+      mode: {required: true, type: string}
+      visual_review: {type: boolean, default: false}
+      confirm: {type: string, default: ""}
     secrets:
-      GENI_ACCESS_TOKEN:
-        required: true
-      GENI_OAUTH_REFRESH_BUNDLE:
-        required: true
-      FAMILY_TREE_PAT:
-        required: true
-      PRIVATE_REPO_URL:
-        required: true
-      PRIVATE_REF:
-        required: true
-      PRIVATE_EXPECT_SHA:
-        required: true
-      MANIFEST_PATH:
-        required: true
-
+      GENI_ACCESS_TOKEN: {required: true}
+      GENI_OAUTH_REFRESH_BUNDLE: {required: true}
+      FAMILY_TREE_PAT: {required: true}
+      PRIVATE_REPO_URL: {required: true}
+      PRIVATE_REF: {required: true}
+      PRIVATE_EXPECT_SHA: {required: true}
+      MANIFEST_PATH: {required: true}
 permissions:
   contents: none   # the built-in GITHUB_TOKEN is unused; all git goes through the scoped PAT
 
@@ -92,11 +66,7 @@ jobs:
             plan|run|details-plan|details-repair|selftest|whoami|contrast|guidmap|pguid|listing-shape) ;;
             *) echo "mode rejected"; exit 1 ;;
           esac
-          case "$CONFIRM" in
-            ""|YES) ;;
-            *) echo "confirm rejected"; exit 1 ;;
-          esac
-
+          case "$CONFIRM" in ""|YES) ;; *) echo "confirm rejected"; exit 1 ;; esac
       - name: Install age (pinned release, checksum-verified)
         run: |
           set -euo pipefail

@@ -23,3 +23,5 @@ arbitrary string cannot pass through any entry route. Secrets are passed
 explicitly, the seven the upload uses, never `secrets: inherit`.
 tests/test_one_click_wrappers.py checks these semantically and with negative
 mutations.
+
+The compact explicit secret declarations retain the existing synthetic sentinel line mapping. Gate tests require the entire expression, reject added OR clauses, and execute the first-step shell allowlist against supported and invalid input values. These local tests do not prove GitHub runtime context inheritance.
