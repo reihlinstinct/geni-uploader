@@ -328,3 +328,10 @@ def test_shipped_release_descriptor_matches_pinned_image_and_baked_sources():
     notes = ip.check(ROOT, ROOT / "docs/image-release.json")
     assert notes
     assert not any("NOT verified" in note for note in notes)
+
+
+def test_protected_executor_uses_same_qualified_image():
+    from geni_uploader.runners import protected_source_approval as protected
+
+    descriptor = ip.load_descriptor(ROOT / "docs/image-release.json")
+    assert protected.IMAGE == descriptor["image"]

@@ -78,7 +78,8 @@ the pin. `tests/test_image_descriptor.py` covers each refusal and the workflow s
 ## Qualified release (#872)
 
 The committed descriptor is `docs/image-release.json`. The `IMAGE` pin lives in
-`.github/workflows/geni-upload.yml`; the real-repository regression in
+`.github/workflows/geni-upload.yml` and the fixed protected executor, both checked
+for equality; the real-repository regression in
 `tests/test_image_provenance.py` now runs the strict check, including revision
 availability. CI must fetch enough git history to resolve the descriptor revision.
 
@@ -88,7 +89,9 @@ built reviewed engine `5dab7d2ffec431f5b1ac01f5436a8996b5c1782e`, verified all
 immutable digest and emitted the exact descriptor committed here. An independent
 registry read verified the manifest digest, config and COPY-bearing layer blob
 hashes, all 14 baked file hashes, and the entrypoint. Both baked uploader paths
-contain the reviewed no-redirect transport from #866. No Geni token was used.
+contain the reviewed no-redirect transport from #866. No Geni token was used. The exact entrypoint hash happens to contain a phone-shaped
+digit substring; its single line-anchored scanner baseline entry is a verified
+cryptographic-hash false positive, not personal data.
 
 Changing baked sources requires a new qualified image and exact descriptor before
 strict provenance passes. This pin does not approve a live upload, repair a
