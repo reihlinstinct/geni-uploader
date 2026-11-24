@@ -18,7 +18,7 @@ import json
 import os
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 FINAL_BUNDLE_KEYS = {"schema", "client_id", "client_secret", "redirect_uri", "refresh_token"}
 PENDING_KEYS = {"pending_access_token", "pending_expires_at"}
@@ -53,7 +53,7 @@ def _observed_at_valid(value):
         return False
     if moment.tzinfo is None:
         return False
-    now = datetime.now(timezone.utc).timestamp()
+    now = datetime.now(UTC).timestamp()
     return moment.timestamp() <= now + OBSERVED_AT_SKEW_SECONDS
 
 
@@ -132,8 +132,9 @@ def verdict(raw, access_token=None, owner_lookup=None):
     if upload_ready is not True:
         if policy not in CUSTODY_POLICIES:
             return 3, "custody-preflight: refuse (attestation policy pin does not match custody flags)"
-        return 2, ("custody-preflight: refuse (custody-only credential, merge_status=%s, "
-                   "upload_ready is not true; uploads stay blocked)" % attestation["merge_status"])
+        merge_status = attestation["merge_status"]
+        return 2, (f"custody-preflight: refuse (custody-only credential, merge_status={merge_status}, "
+                   "upload_ready is not true; uploads stay blocked)")
     if policy != READY_POLICY:
         return 3, "custody-preflight: refuse (attestation policy pin does not permit upload readiness)"
     if not _non_empty(access_token) or TOKEN_SHAPE.fullmatch(access_token) is None:
@@ -141,7 +142,7 @@ def verdict(raw, access_token=None, owner_lookup=None):
     lookup = owner_lookup if owner_lookup is not None else live_owner
     try:
         token_owner = lookup(access_token)
-    except Exception:
+    except Exception:  # noqa: BLE001 - any lookup failure must refuse, never crash open
         return 3, "custody-preflight: refuse (owner binding lookup failed)"
     if token_owner != owner_node:
         return 3, "custody-preflight: refuse (access token owner does not match attested owner)"
