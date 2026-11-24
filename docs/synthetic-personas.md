@@ -22,6 +22,12 @@ key or copy their canonical values.
 
 ## Checker
 
+Environment: `FORBIDDEN_IDENTIFIERS` (optional, newline or comma separated)
+lists the maintainer's own real identifiers. They are never stored in the
+repository. CI supplies them from the Actions secret of the same name; when
+unset (fork pull requests, local runs) the check is skipped with a notice.
+A match prints `forbidden identifier: <file>:<line>` and never the value.
+
 ```sh
 python tools/check_public_placeholders.py [--root DIR] [--write-baseline]
 ```
@@ -129,3 +135,12 @@ values; heavily obfuscated numbers (letters substituted, split across lines)
 may evade the phone patterns; real names are caught by review, not by the
 scanner. These are governed by
 the writing rule in CONTRIBUTING.md.
+
+The forbidden list matches case-insensitively, with no minimum entry length.
+Paths of every tracked file are checked, including binary and synthetic files;
+text checks retain the pattern scanner's text-file filters. Matching paths are
+redacted in logs. The job prints an explicit evaluated result when the list is
+populated. Missing values fail closed in same-repository PRs and pushes; fork PRs
+may skip with a notice and must be checked in the trusted repository before merge.
+
+`FORBIDDEN_IDENTIFIERS_REQUIRED=true` makes an absent list a failure.

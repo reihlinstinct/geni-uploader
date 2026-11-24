@@ -11,7 +11,8 @@ import tools.check_public_placeholders as checker
 
 ROOT = Path(__file__).resolve().parent.parent
 SCANNER = ROOT / 'tools' / 'check_public_placeholders.py'
-CI_VARS = ('CI', 'GITHUB_ACTIONS', 'GITHUB_EVENT_PATH')
+CI_VARS = ('CI', 'GITHUB_ACTIONS', 'GITHUB_EVENT_PATH',
+           'FORBIDDEN_IDENTIFIERS', 'FORBIDDEN_IDENTIFIERS_REQUIRED')
 
 
 def run_checker(*args, cwd=ROOT, env=None):
@@ -554,3 +555,62 @@ def test_base_baseline_wrong_type_fails_cleanly(tmp_path):
     assert result.returncode == 1
     assert 'base baseline must be a JSON object' in result.stdout
     assert 'Traceback' not in result.stderr
+
+
+def test_forbidden_identifier_from_env_flagged_without_echo(tmp_path):
+    fake = '55501234'  # synthetic stand-in, not a real identifier
+    subprocess.run(['git', 'init', '-q'], cwd=tmp_path, check=True)
+    (tmp_path / 'notes.md').write_text(f'see {fake} here\n', encoding='utf-8')
+    subprocess.run(['git', 'add', '.'], cwd=tmp_path, check=True)
+    result = run_checker('--root', str(tmp_path), env={'FORBIDDEN_IDENTIFIERS': fake})
+    assert result.returncode == 1
+    assert 'forbidden identifier: notes.md:1' in result.stdout
+    assert fake not in result.stdout
+
+
+def test_forbidden_identifier_unset_is_skipped_and_clean_tree_passes(tmp_path):
+    subprocess.run(['git', 'init', '-q'], cwd=tmp_path, check=True)
+    (tmp_path / 'notes.md').write_text('nothing here\n', encoding='utf-8')
+    subprocess.run(['git', 'add', '.'], cwd=tmp_path, check=True)
+    result = run_checker('--root', str(tmp_path))
+    assert result.returncode == 0
+    assert 'FORBIDDEN_IDENTIFIERS unset' in result.stdout
+
+
+@pytest.mark.parametrize('name', ['ZZ-Private.png', 'synthetic/ZZ-PRIVATE.bin',
+                                  'tools/check_public_placeholders.py'])
+def test_forbidden_paths_are_checked_before_content_exclusions(tmp_path, name):
+    subprocess.run(['git', 'init', '-q'], cwd=tmp_path, check=True)
+    path = tmp_path / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b'\x00binary')
+    subprocess.run(['git', 'add', '.'], cwd=tmp_path, check=True)
+    value = 'ZZ-private' if 'ZZ-' in name else 'check_public'
+    result = run_checker('--root', str(tmp_path), env={'FORBIDDEN_IDENTIFIERS': value})
+    assert result.returncode == 1
+    assert 'forbidden identifier: <redacted-path>:0' in result.stdout
+    assert value.casefold() not in result.stdout.casefold()
+
+
+def test_short_and_comma_separated_values_match_casefolded(tmp_path):
+    repo = make_repo(tmp_path, {'notes.md': 'ZZALPHA\nZZB\n'})
+    result = run_checker('--root', str(repo), env={'FORBIDDEN_IDENTIFIERS': ' zzalpha,zzb '})
+    assert result.returncode == 1
+    assert 'forbidden-identifier scan: evaluated; 2 findings' in result.stdout
+    assert 'zzalpha' not in result.stdout.casefold()
+    assert 'zzb' not in result.stdout.casefold()
+
+
+def test_missing_required_secret_fails_closed(tmp_path):
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo), env={'FORBIDDEN_IDENTIFIERS_REQUIRED': 'true'})
+    assert result.returncode == 1
+    assert 'required forbidden-identifier list is unavailable' in result.stdout
+
+
+def test_populated_secret_reports_positive_evaluation(tmp_path):
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo), env={'FORBIDDEN_IDENTIFIERS': 'ZZprivate',
+                                                 'FORBIDDEN_IDENTIFIERS_REQUIRED': 'true'})
+    assert result.returncode == 0
+    assert 'forbidden-identifier scan: evaluated; 0 findings' in result.stdout

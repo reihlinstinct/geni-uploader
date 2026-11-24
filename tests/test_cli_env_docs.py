@@ -37,6 +37,8 @@ ENTRY_POINTS = {
 
 # Environment variable -> designated docs that must mention it.
 ENV_DOCS = {
+    'FORBIDDEN_IDENTIFIERS': ['docs/synthetic-personas.md'],
+    'FORBIDDEN_IDENTIFIERS_REQUIRED': ['docs/synthetic-personas.md'],
     'PAIR_CONFIG_JSON': ['docs/parent-pair-batch-protected-workflow.md'],
     'PAIR_CONFIG_SHA256': ['docs/parent-pair-batch-protected-workflow.md'],
     'PAIR_CONFIRM': ['docs/parent-pair-batch-protected-workflow.md'],

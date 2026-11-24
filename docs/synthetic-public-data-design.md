@@ -71,6 +71,15 @@ excluding `synthetic/`, itself and its tests, and flags:
   `union_id:` JSON/YAML values and `profile-<digits>` / `union-<digits>`
   tokens - checked against the persona set and the baseline (see Migration).
 
+- **Owner-specific forbidden identifiers**: the maintainer's own real
+  identifiers are never written to the repository, not even as a hash (a
+  short numeric id falls to brute force). The scanner reads them from the
+  `FORBIDDEN_IDENTIFIERS` environment variable (newline or comma separated;
+  CI supplies it from the repository Actions secret of the same name) and
+  fails on any tracked file whose path or text contains one, without
+  printing the value. Pull requests from forks do not receive the secret, so
+  the check is skipped there with an explicit notice and re-runs on merge.
+
 The scanner contains only regexes, the check-digit function, the reserved
 range definitions and the baseline file - no list of real names, numbers or
 IDs and no lookup against any external source. Human names are NOT
@@ -118,3 +127,10 @@ Full suite green; mutant fixtures demonstrate detection; the personas
 checksum-failure test proves the ID values cannot validate; independent
 review at the exact head. No live Geni effect. No real personal data appears
 in any file, issue or PR text produced by this work.
+
+The forbidden list matches case-insensitively, with no minimum entry length.
+Paths of every tracked file are checked, including binary and synthetic files;
+text checks retain the pattern scanner's text-file filters. Matching paths are
+redacted in logs. The job prints an explicit evaluated result when the list is
+populated. Missing values fail closed in same-repository PRs and pushes; fork PRs
+may skip with a notice and must be checked in the trusted repository before merge.
