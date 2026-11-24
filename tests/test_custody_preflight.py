@@ -25,7 +25,8 @@ def attestation(**kw):
 
 
 def ready_attestation(**kw):
-    base = attestation(credential_storage_only=False, upload_ready=True)
+    base = attestation(credential_storage_only=False, upload_ready=True,
+                       policy_version="pinned-primary-upload-ready-v1")
     base.update(kw)
     return base
 
@@ -166,11 +167,23 @@ def test_upload_ready_policy_pin_accepted_only_with_consistent_flags_and_binding
     assert_silent(line)
 
 
-def test_ready_policy_pin_does_not_override_custody_flags():
-    code, _ = cp.verdict(
+def test_policy_pin_must_agree_with_custody_flags():
+    # readiness pin with custody flags is a mismatch, not a custody refusal
+    code, line = cp.verdict(
         bundle(owner_attestation=attestation(policy_version="pinned-primary-upload-ready-v1")),
         access_token=TOKEN, owner_lookup=fail_lookup)
-    assert code == 2  # custody flags dominate the policy pin
+    assert code == 3 and "does not match" in line
+    assert_silent(line)
+
+
+def test_custody_policy_pin_never_permits_upload_readiness():
+    # the reviewed hole: consistent flipped flags under a custody pin must not upload
+    for pin in ("pinned-primary-custody-v1", "pinned-secondary-custody-v1"):
+        code, line = cp.verdict(
+            bundle(owner_attestation=ready_attestation(policy_version=pin)),
+            access_token=TOKEN, owner_lookup=lambda _t: OWNER)
+        assert code == 3 and "does not permit upload readiness" in line, pin
+        assert_silent(line)
 
 
 def test_ready_policy_pin_contradictory_flags_refused():
