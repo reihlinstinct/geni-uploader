@@ -180,13 +180,13 @@ class ExecuteTests(unittest.TestCase):
             calls.append(1)
             raise urllib.error.URLError("timeout")
 
-        orig = g.urllib.request.urlopen
-        g.urllib.request.urlopen = boom
+        orig = g.transport_open
+        g.transport_open = boom
         try:
             with self.assertRaises(g.UncertainWrite):
                 g.execute("POST", "document_add", "https://x", "tok", {"title": "t"})
         finally:
-            g.urllib.request.urlopen = orig
+            g.transport_open = orig
         self.assertEqual(len(calls), 1)  # no retry of a mutation
 
     def test_get_retries_then_succeeds(self):
@@ -210,13 +210,13 @@ class ExecuteTests(unittest.TestCase):
                 raise urllib.error.URLError("blip")
             return R()
 
-        orig = g.urllib.request.urlopen
-        g.urllib.request.urlopen = flaky
+        orig = g.transport_open
+        g.transport_open = flaky
         g.time.sleep = lambda s: None
         try:
             self.assertEqual(g.execute("GET", "profile", "https://x", "tok"), {"ok": True})
         finally:
-            g.urllib.request.urlopen = orig
+            g.transport_open = orig
         self.assertEqual(len(calls), 2)
 
 
@@ -889,12 +889,12 @@ class RateLimitTests(unittest.TestCase):
         self.sleeps = []
         self._orig_sleep = g._sleep
         g._sleep = self.sleeps.append
-        self._orig_urlopen = g.urllib.request.urlopen
+        self._orig_urlopen = g.transport_open
 
     def tearDown(self):
         g._RATE.update(self._saved)
         g._sleep = self._orig_sleep
-        g.urllib.request.urlopen = self._orig_urlopen
+        g.transport_open = self._orig_urlopen
 
     class _R:
         def __init__(self, headers=None):
@@ -923,7 +923,7 @@ class RateLimitTests(unittest.TestCase):
             calls.append(1)
             raise self._http429()
 
-        g.urllib.request.urlopen = boom
+        g.transport_open = boom
         with self.assertRaises(g.ApiError) as ctx:
             g.execute("GET", "profile", "https://x", "tok")
         self.assertEqual(len(calls), 1)  # no automatic retry
@@ -933,14 +933,14 @@ class RateLimitTests(unittest.TestCase):
         def boom(req, data=None, timeout=None):
             raise self._http429({"X-API-Rate-Window": "30"})
 
-        g.urllib.request.urlopen = boom
+        g.transport_open = boom
         before = g.time.time()
         with self.assertRaises(g.ApiError):
             g.execute("GET", "profile", "https://x", "tok")
         self.assertGreaterEqual(g._RATE["retry_after"], before + 30)
 
     def test_pacing_sleeps_between_requests(self):
-        g.urllib.request.urlopen = lambda req, data=None, timeout=None: self._R()
+        g.transport_open = lambda req, data=None, timeout=None: self._R()
         g.execute("GET", "profile", "https://x", "tok")  # first: last=0, no wait
         g.execute("GET", "profile", "https://x", "tok")  # second: must pace
         self.assertTrue(
