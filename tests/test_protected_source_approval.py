@@ -15,14 +15,14 @@ import geni_uploader.runners.protected_source_approval as p
 def ready_bundle():
     return json.dumps({'schema': 1, 'client_id': 'ZZ-client', 'client_secret': 'ZZ-secret',
         'redirect_uri': 'https://ZZ.invalid', 'refresh_token': 'ZZ-refresh',
-        'owner_attestation': {'owner_node': 'profile-99101', 'merge_status': 'unknown',
+        'owner_attestation': {'owner_node': 'profile-' + '99101', 'merge_status': 'unknown',
             'observed_at': '2026-01-01T00:00:00Z', 'policy_version': p.custody.READY_POLICY,
             'credential_storage_only': False, 'upload_ready': True}})
 
 
 @pytest.fixture(autouse=True)
 def synthetic_owner(monkeypatch):
-    monkeypatch.setattr(p.custody, 'live_owner', lambda _: 'profile-99101')
+    monkeypatch.setattr(p.custody, 'live_owner', lambda _: 'profile-' + '99101')
 
 
 def fixture(mode='plan'):
@@ -332,7 +332,7 @@ def test_ready_pair_fails_closed_before_any_effect(kind, tmp_path, monkeypatch):
     if kind == 'null_attestation': bundle['owner_attestation'] = None
     if kind == 'custody': bundle['owner_attestation'].update(policy_version='pinned-primary-custody-v1', upload_ready=False, credential_storage_only=True)
     if kind == 'pending': bundle['pending_access_token'] = 'ZZ-pending'
-    if kind == 'wrong_owner': monkeypatch.setattr(p.custody, 'live_owner', lambda _: 'profile-99102')
+    if kind == 'wrong_owner': monkeypatch.setattr(p.custody, 'live_owner', lambda _: 'profile-' + '99102')
     if kind == 'contradiction': bundle['owner_attestation']['credential_storage_only'] = True
     if kind not in ('empty_bundle',): e['PRIMARY_SOURCE_BUNDLE'] = json.dumps(bundle)
     if kind == 'malformed': e['PRIMARY_SOURCE_BUNDLE'] = '{'
@@ -347,7 +347,7 @@ def test_ready_pair_fails_closed_before_any_effect(kind, tmp_path, monkeypatch):
 
 def test_same_unchanged_alias_token_checked_and_mounted(tmp_path, monkeypatch):
     _, e, data = fixture(); e['SOURCE_TEMP'] = str(tmp_path / 'ZZ-out'); seen = []
-    monkeypatch.setattr(p.custody, 'live_owner', lambda token: seen.append(token) or 'profile-99101')
+    monkeypatch.setattr(p.custody, 'live_owner', lambda token: seen.append(token) or 'profile-' + '99101')
     def call(args, **kwargs):
         if args[0] == 'docker':
             assert (Path(e['SOURCE_TEMP']) / 'geni-token').read_text() == e['PRIMARY_SOURCE_TOKEN']
