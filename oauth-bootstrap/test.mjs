@@ -335,7 +335,7 @@ test("wrong GitHub account or unrevoked token cannot create a session", async ()
       { fetcher: loginFetcher(calls, options) },
     );
     assert.equal(r.status, 400);
-    assert.equal(r.headers.get("set-cookie"), null);
+    assert.match(r.headers.get("set-cookie"), /^__Host-connection-receipt=;.*Max-Age=0/);
   }
 });
 test("login CSRF wrong cookie duplicates cancellation and expiry never reach network", async () => {
@@ -891,7 +891,7 @@ test('state object rejects invalid or mixed purpose at issuance',async()=>{
 });
 test('discovery cannot claim authorization saved through complete route',async()=>{
  const r=await handle(request('/complete',{headers:{Cookie:await session()}}),discoveryEnv(),{fetcher:nofetch});assert.equal(r.status,404);assert.doesNotMatch(await r.text(),/Authorization saved/);
- const normal=await handle(request('/complete',{headers:{Cookie:await session()}}),setup(),{fetcher:nofetch});assert.equal(normal.status,200);
+ const normal=await handle(request('/complete',{headers:{Cookie:await session()}}),setup(),{fetcher:nofetch});assert.equal(normal.status,400);
  const query=await handle(request('/complete?purpose=discover',{headers:{Cookie:await session()}}),setup(),{fetcher:nofetch});assert.equal(query.status,404);
 });
 for(const [label,value] of [
@@ -1062,3 +1062,42 @@ for (const status of [401, 403]) {
     assert.equal(puts, 0);
   });
 }
+
+function receiptCookie(response) {
+  return response.headers.getSetCookie().find(x=>x.startsWith('__Host-connection-receipt=')).split(';')[0];
+}
+test('completion requires callback-bound receipt and never claims persistence or current readiness', async()=>{
+ const e=readyEnv();const {r}=await custodyCallback(e,{id:'profile-'+'99000'},'primary',0,beginReady);
+ const cookie=receiptCookie(r);assert.match(cookie,/^__Host-connection-receipt=ey/);
+ const done=await handle(request('/complete',{headers:{Cookie:await session()+'; '+cookie}}),e,{fetcher:nofetch});
+ assert.equal(done.status,200);const html=await done.text();assert.match(html,/Primary upload-ready request/);assert.match(html,/historical API acknowledgement/);assert.match(html,/not secret readback or current readiness/);assert.match(html,/later connection can replace/);
+ const forged=await handle(request('/complete',{headers:{Cookie:await session()+'; '+cookie+'ZZ'}}),e,{fetcher:nofetch});assert.equal(forged.status,400);
+ const wrong=await handle(request('/complete',{headers:{Cookie:await session(env.ALLOWED_GITHUB_ID,'5m',env.SESSION_SIGNING_KEY,'b'.repeat(64))+'; '+cookie}}),e,{fetcher:nofetch});assert.equal(wrong.status,400);
+ const stale=await new SignJWT({destination:'primary',mode:'ready',transaction:'a'.repeat(64),outcome:'api-accepted'}).setProtectedHeader({alg:'HS256'}).setSubject(env.ALLOWED_GITHUB_ID+':'+ 'a'.repeat(64)).setIssuer(origin).setAudience('connection-receipt').setIssuedAt(Math.floor(Date.now()/1000)-700).setExpirationTime(Math.floor(Date.now()/1000)-1).sign(new TextEncoder().encode(env.SESSION_SIGNING_KEY));
+ const expired=await handle(request('/complete',{headers:{Cookie:await session()+'; __Host-connection-receipt='+stale}}),e,{fetcher:nofetch});assert.equal(expired.status,400);
+});
+test('storage completion remains historical storage acknowledgement after a later overwrite',async()=>{
+ const e=readyEnv(),first=await custodyCallback(e,{id:'profile-'+'99000'},'primary',0,beginReady),old=receiptCookie(first.r);
+ const second=await custodyCallback(e,{id:'profile-'+'99000'},'primary');
+ assert.equal(JSON.parse(second.writes[2].value).owner_attestation.upload_ready,false);
+ const done=await handle(request('/complete',{headers:{Cookie:await session()+'; '+receiptCookie(second.r)}}),e,{fetcher:nofetch});assert.match(await done.text(),/Credential-storage-only request/);
+ const historical=await handle(request('/complete',{headers:{Cookie:await session()+'; '+old}}),e,{fetcher:nofetch});assert.match(await historical.text(),/historical API acknowledgement/);
+});
+test('every partial write fails without success receipt; new start clears old completion',async()=>{
+ for(const failWrite of [1,2,3]){
+  const {r}=await custodyCallback(readyEnv(),{id:'profile-'+'99000'},'primary',failWrite,beginReady);
+  assert.equal(r.status,400);assert.match(r.headers.get('set-cookie'),/__Host-connection-receipt=;.*Max-Age=0/);assert.match(await r.text(),/Stopped/);
+ }
+ const start=await handle(request('/start-ready',{method:'POST',headers:{Origin:origin,Cookie:await session()}}),readyEnv(),{fetcher:nofetch});
+ assert.match(start.headers.getSetCookie().join(';'),/__Host-connection-receipt=;.*Max-Age=0/);
+});
+
+test('consumed callback cannot mint another acknowledgement receipt',async()=>{
+ const e=readyEnv(),b=await beginReady(e);
+ const init={headers:{Cookie:b.cookie}};
+ const path='/callback?code=ZZCODE&state='+b.state;
+ const first=await handle(request(path,init),e,{fetcher:async()=>{throw new Error('ZZ-private-provider');}});
+ assert.equal(first.status,400);
+ const replay=await handle(request(path,init),e,{fetcher:nofetch});assert.equal(replay.status,400);
+ assert.match(replay.headers.get('set-cookie'),/__Host-connection-receipt=;.*Max-Age=0/);
+});
