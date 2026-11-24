@@ -163,6 +163,7 @@ ENV_TOKEN = re.compile(
 # Command spans are scanned only after one of these markers; the marker
 # selects the entry point whose surface is valid there.
 MARKERS = {
+    'tools/private_source_preflight.py': 'tools/private_source_preflight.py',
     'src/geni_uploader/client/upload.py': 'geni_upload.py',
     'src/geni_uploader/client/source_details.py': 'source_details.py',
     'src/geni_uploader/cli/parent_plan.py': 'parent_plan.py',

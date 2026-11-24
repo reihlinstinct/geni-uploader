@@ -272,3 +272,7 @@ For independent onboarding and what is still unverified, see
 [setup status](docs/independent-setup-status.md). It distinguishes owner-local
 uploads from hosted custody and deployment-specific creation, and records the
 image provenance, credential-scope and app-registration gaps.
+
+Private source preparation failures can be checked with the maintainer-only
+[value-free preflight](docs/private-source-preflight.md). It does not call Geni
+or approve uploads.

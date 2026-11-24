@@ -18,7 +18,7 @@ def response(endpoint, token):
     assert token == 'ZZ-fake-token'
     if endpoint == 'user':
         return {'login': 'ZZ-owner'}
-    if endpoint == f'repos/{"ZZ-owner/ZZ-data"}':
+    if endpoint == 'repos/ZZ-owner/ZZ-data':
         return {'full_name': 'ZZ-owner/ZZ-data', 'private': True}
     if '/git/ref/' in endpoint:
         return {'object': {'sha': 'a' * 40}}
@@ -87,3 +87,31 @@ def test_workflow_has_no_inputs_and_no_geni_credentials():
     assert job['if'] == "${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 }}"
     assert set(job['steps'][1]['env']) == set(env())
     assert job['steps'][1]['run'] == 'python3 tools/private_source_preflight.py'
+
+
+def test_main_has_fixed_output_even_on_exception(monkeypatch, capsys):
+    monkeypatch.setattr(p.os, 'environ', env())
+    def fail(*args):
+        raise RuntimeError('ZZ-sensitive-error')
+    monkeypatch.setattr(p, 'get', fail)
+    assert p.main() == 1
+    captured = capsys.readouterr()
+    assert not captured.err
+    assert 'ZZ' not in captured.out
+    assert json.loads(captured.out) == {
+        'configuration': True, 'credential': False, 'repository': False,
+        'ref': False, 'expected_sha': False, 'manifest': False}
+
+
+def test_ref_slash_encoded_and_manifest_exact():
+    e = env()
+    e['PRIVATE_REF'] = 'ZZ/branch'
+    endpoints = []
+    def get(endpoint, token):
+        endpoints.append(endpoint)
+        if '/contents/' in endpoint:
+            return {'type': 'file', 'path': 'ZZ/wrong.yaml'}
+        return response(endpoint, token)
+    result = p.diagnose(e, get)
+    assert 'ZZ%2Fbranch' in endpoints[2]
+    assert result['expected_sha'] and not result['manifest']
