@@ -166,7 +166,7 @@ class GuidClient(Client):
     def request(self, method, route):
         if '/profile-g' in route:
             self.calls.append(route)
-            return {'id': 'profile-990006', 'guid': '990005', 'first_name': 'ZZ', 'last_name': 'Target'}
+            return {'id': 'profile-990004', 'guid': '990005', 'first_name': 'ZZ', 'last_name': 'Target'}
         return super().request(method, route)
 
 
@@ -181,12 +181,12 @@ def test_guid_resolver_new_entrypoint(tmp_path):
     assert p.execute(env, github, clock=lambda: 200, factory=factory, seal=seal)
     assert len(clients[0].calls) == 4
     final = json.loads(evidence[-1])
-    assert final['resolved_target'] == 'profile-990006'
+    assert final['resolved_target'] == 'profile-990004'
     assert final['coverage'] == 'one_visible_immediate_family_not_complete_tree'
 
 
-@pytest.mark.parametrize('bad', [{'id': 'profile-990006', 'guid': '990007', 'first_name': 'ZZ', 'last_name': 'Target'},
-    {'id': 'profile-990006', 'guid': '990005', 'first_name': 'Wrong', 'last_name': 'Target'},
+@pytest.mark.parametrize('bad', [{'id': 'profile-990004', 'guid': '990007', 'first_name': 'ZZ', 'last_name': 'Target'},
+    {'id': 'profile-990004', 'guid': '990005', 'first_name': 'Wrong', 'last_name': 'Target'},
     {'id': 'bad', 'guid': '990005', 'first_name': 'ZZ', 'last_name': 'Target'}])
 def test_guid_wrong_identity_no_family(bad):
     client = GuidClient('ZZ-token-123', guid_config()); old = client.request
@@ -203,14 +203,14 @@ def test_guid_real_transport_closed_order(monkeypatch):
     monkeypatch.setattr(p.time, 'time', lambda: 200)
     monkeypatch.setattr(p.time, 'sleep', lambda _: None)
     v = p.GuidVendor('ZZ-token-123', guid_config())
-    for method, route in [('POST', v.sequence[0]), ('GET', '/api/profile-990006'),
+    for method, route in [('POST', v.sequence[0]), ('GET', '/api/profile-990004'),
                           ('GET', v.sequence[2])]:
         with pytest.raises(Blocked): v.admit_vendor(method, route)
     for route in v.sequence[:3]: v.admit_vendor('GET', route)
     with pytest.raises(Blocked): v.admit_vendor('GET', v.sequence[0])
-    v.admit_family('profile-990006')
+    v.admit_family('profile-990004')
     v.admit_vendor('GET', v.sequence[3])
-    with pytest.raises(Blocked): v.admit_family('profile-990007')
+    with pytest.raises(Blocked): v.admit_family('profile-990002')
     assert v.calls == 4
 
 
