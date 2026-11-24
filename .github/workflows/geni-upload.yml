@@ -29,6 +29,20 @@ on:
         description: "type YES to allow uploads in run mode"
         default: ""
         required: false
+  # Called only by the two fixed-input wrappers (geni-upload-plan-approved.yml,
+  # geni-upload-run-approved.yml). The job gate below still requires the user
+  # actor and a workflow_dispatch event, which a called workflow inherits.
+  workflow_call:
+    inputs:
+      mode:
+        required: true
+        type: string
+      visual_review:
+        type: boolean
+        default: false
+      confirm:
+        type: string
+        default: ""
 
 permissions:
   contents: none   # the built-in GITHUB_TOKEN is unused; all git goes through the scoped PAT

@@ -147,10 +147,11 @@ def test_main_never_prints_external_exception(monkeypatch, capsys):
 
 def test_workflow_gate_and_original_route_unchanged():
     root = Path(__file__).resolve().parents[1]
+    # 2026-11-24 (one-click wrappers): geni-upload.yml gains workflow_call (hash bumped); gate unchanged.
     # 2026-11-24 (#846, manager repair): hash bumped again; the custody-preflight
     # step now also receives GENI_ACCESS_TOKEN for the live owner binding on the
     # upload-ready path. Gate expression, container image pin and routes unchanged.
-    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == '43ac102eb0f5e3cf3e26364491e97400671c35205d639b69e80b8df26430c385'
+    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == 'c7aa6012808088f348f56a5449fbe9cecf319ade82f8e50483a5a368a5640723'
     s = (root / p.WORKFLOW).read_text()
     for gate in ['environment: father-create', 'github.sha == inputs.executor_sha',
                  'github.run_attempt == 1', 'github.actor == \'reihlinstinct\'',

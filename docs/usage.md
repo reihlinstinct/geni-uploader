@@ -340,3 +340,13 @@ writes. Inspect the private plan result before considering `details-repair` with
 Only the user triggers the service workflow from the personal account `reihl`.
 No production run has been verified for this feature. The private Actions quota may block execution until
 1 November; no paid workaround is configured.
+
+## One-click upload workflows (user-only)
+
+For an already approved package, two fixed-input workflows run the protected
+upload without any dispatch fields: "Geni upload - PLAN, approved package
+(one click)" (mode plan, no writes) and "Geni upload - RUN, approved package
+(one click = approval)" (mode run, uploads). They take no inputs, call
+`geni-upload.yml` with fixed values, and keep its gate: a workflow_dispatch
+event with actor and triggering actor `reihl`. Agents never dispatch them.
+The custody preflight still refuses a custody-only or mismatched credential.

@@ -1,0 +1,21 @@
+# Fixed-input wrapper: one click by the user runs the PLAN (no writes) on the already approved
+# package. It carries no inputs and cannot choose another mode. The called
+# workflow keeps its own gate (workflow_dispatch event, actor and triggering
+# actor == reihl); agents never invoke it.
+name: Geni upload - PLAN, approved package (one click)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: none
+
+jobs:
+  go:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.actor == 'reihl' && github.triggering_actor == 'reihl' }}
+    uses: ./.github/workflows/geni-upload.yml
+    with:
+      mode: plan
+      visual_review: false
+      confirm: ""
+    secrets: inherit
