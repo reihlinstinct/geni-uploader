@@ -12,6 +12,19 @@ import pytest
 import geni_uploader.runners.protected_source_approval as p
 
 
+def ready_bundle():
+    return json.dumps({'schema': 1, 'client_id': 'ZZ-client', 'client_secret': 'ZZ-secret',
+        'redirect_uri': 'https://ZZ.invalid', 'refresh_token': 'ZZ-refresh',
+        'owner_attestation': {'owner_node': 'profile-' + '99101', 'merge_status': 'unknown',
+            'observed_at': '2026-01-01T00:00:00Z', 'policy_version': p.custody.READY_POLICY,
+            'credential_storage_only': False, 'upload_ready': True}})
+
+
+@pytest.fixture(autouse=True)
+def synthetic_owner(monkeypatch):
+    monkeypatch.setattr(p.custody, 'live_owner', lambda _: 'profile-' + '99101')
+
+
 def fixture(mode='plan'):
     c = {'schema': 1, 'private_repo_url': 'https://github.com/ZZ-owner/ZZ-data.git',
          'private_ref': 'ZZ-source', 'private_expect_sha': 'a' * 40,
@@ -24,7 +37,7 @@ def fixture(mode='plan'):
          'SOURCE_CONFIG_SHA256': digest, 'SOURCE_PACKAGE_JSON': p.canonical(c).decode(),
          'SOURCE_MODE': mode, 'SOURCE_CONFIRM': 'PLAN_SOURCES' if mode == 'plan' else 'UPLOAD_SOURCES',
          'SOURCE_PLAN_RUN_ID': '' if mode == 'plan' else '99001',
-         'SOURCE_TREE_PAT': 'ZZ-tree-secret', 'GENI_ACCESS_TOKEN': 'ZZ-geni-secret'}
+         'SOURCE_TREE_PAT': 'ZZ-tree-secret', 'PRIMARY_SOURCE_TOKEN': 'ZZ-geni-secret', 'PRIMARY_SOURCE_BUNDLE': ready_bundle()}
     run = {'head_sha': 'b' * 40, 'event': 'workflow_dispatch', 'run_attempt': 1,
            'actor': {'login': 'reihlinstinct'}, 'triggering_actor': {'login': 'reihlinstinct'},
            'path': p.WORKFLOW, 'head_branch': 'master', 'workflow_id': 999,
@@ -152,30 +165,23 @@ def test_workflow_gate_and_original_route_unchanged():
     # step now also receives GENI_ACCESS_TOKEN for the live owner binding on the
     # upload-ready path. Gate expression, container image pin and routes unchanged.
     assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == '687bd3f1851756df369ed61048eea92ce0ced20f7ee6dd202d943b7fdae9a949'
-    s = (root / p.WORKFLOW).read_text()
+    s = (root / '.github/workflows/protected-source-executor.yml').read_text()
     for gate in ['environment: father-create', 'github.sha == inputs.executor_sha',
-                 'github.run_attempt == 1', 'github.actor == \'reihlinstinct\'',
-                 'github.triggering_actor == \'reihlinstinct\'', 'PLAN_SOURCES', 'UPLOAD_SOURCES',
-                 'PROTECTED_SOURCE_PACKAGE_JSON', 'group: geni-upload', 'cancel-in-progress: false',
-                 'persist-credentials: false', 'retention-days: 1', 'if: always()']:
+                 'github.run_attempt == 1', "github.actor == 'reihlinstinct'",
+                 "github.triggering_actor == 'reihlinstinct'", 'PLAN_SOURCES', 'UPLOAD_SOURCES',
+                 'PROTECTED_SOURCE_PACKAGE_JSON', 'persist-credentials: false',
+                 'retention-days: 1', 'if: always()']:
         assert gate in s
-    assert 'workflow_dispatch:' in s and 'schedule:' not in s and 'pull_request:' not in s
-    # Custody preflight must gate the run path in this workflow...
-    assert 'geni_uploader.runners.custody_preflight' in s
-    assert 'GENI_OAUTH_REFRESH_BUNDLE' in s
-    preflight_pos = s.index('custody_preflight')
-    operation_pos = s.index('Exact reviewed protected source operation')
-    assert preflight_pos < operation_pos
-    # ...and receives the access token for the live owner binding.
-    token_env = 'GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}'
-    step_name = 'Custody preflight (storage-only credentials never upload)'
-    assert s.index(step_name) < s.index(token_env) < operation_pos
-    # ...and ahead of the pinned container in geni-upload.yml.
+    assert 'workflow_dispatch:' not in s and 'workflow_call:' in s
+    assert 'GENI_ACCESS_TOKEN' not in s and 'GENI_OAUTH_REFRESH_BUNDLE' not in s
+    caller = (root / p.WORKFLOW).read_text()
+    assert 'group: geni-upload' in caller and 'cancel-in-progress: false' in caller
+    assert 'environment:' not in caller and 'steps:' not in caller
+    assert 'uses: ./.github/workflows/protected-source-executor.yml' in caller
+    assert 'PRIMARY_SOURCE_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}' in caller
+    assert 'PRIMARY_SOURCE_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}' in caller
     g = (root / '.github/workflows/geni-upload.yml').read_text()
-    assert 'geni_uploader.runners.custody_preflight' in g
     assert g.index('custody_preflight') < g.index('Run the pinned container')
-    assert "inputs.mode == 'run' || inputs.mode == 'details-repair'" in g
-    assert g.index(step_name) < g.index(token_env) < g.index('Run the pinned container')
 
 
 @pytest.mark.parametrize('state', ['queued', 'in_progress', 'completed', 'waiting'])
@@ -228,12 +234,13 @@ def check_workflow_contract(workflow):
     step = next(x for x in job['steps'] if 'SOURCE_PACKAGE_JSON' in x.get('env', {}))
     assert step['env']['SOURCE_PACKAGE_JSON'] == '${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON }}'
     assert step['env']['SOURCE_TREE_PAT'] == '${{ secrets.FAMILY_TREE_PAT }}'
-    assert step['env']['GENI_ACCESS_TOKEN'] == '${{ secrets.GENI_ACCESS_TOKEN }}'
+    assert step['env']['PRIMARY_SOURCE_TOKEN'] == '${{ secrets.PRIMARY_SOURCE_TOKEN }}'
+    assert step['env']['PRIMARY_SOURCE_BUNDLE'] == '${{ secrets.PRIMARY_SOURCE_BUNDLE }}'
 
 
 def workflow_fixture():
     import yaml
-    return yaml.safe_load((Path(__file__).resolve().parents[1] / p.WORKFLOW).read_text())
+    return yaml.safe_load((Path(__file__).resolve().parents[1] / '.github/workflows/protected-source-executor.yml').read_text())
 
 
 def test_parsed_workflow_exact_dispatch_expression_and_all_artifacts():
@@ -312,3 +319,59 @@ def test_mixed_case_second_plaintext_artifact_killed(action):
     workflow['jobs']['source']['steps'].append({'uses': action,
         'with': {'path': '${{ runner.temp }}/protected-source/raw.log'}})
     with pytest.raises(AssertionError): check_workflow_contract(workflow)
+
+
+@pytest.mark.parametrize('kind', ['empty_token', 'empty_bundle', 'legacy', 'null_attestation',
+    'custody', 'pending', 'wrong_owner', 'malformed', 'contradiction', 'oversize'])
+def test_ready_pair_fails_closed_before_any_effect(kind, tmp_path, monkeypatch):
+    _, e, data = fixture(); e['SOURCE_TEMP'] = str(tmp_path / 'ZZ-output')
+    bundle = json.loads(e['PRIMARY_SOURCE_BUNDLE'])
+    if kind == 'empty_token': e['PRIMARY_SOURCE_TOKEN'] = ''
+    if kind == 'empty_bundle': e['PRIMARY_SOURCE_BUNDLE'] = ''
+    if kind == 'legacy': bundle.pop('owner_attestation')
+    if kind == 'null_attestation': bundle['owner_attestation'] = None
+    if kind == 'custody': bundle['owner_attestation'].update(policy_version='pinned-primary-custody-v1', upload_ready=False, credential_storage_only=True)
+    if kind == 'pending': bundle['pending_access_token'] = 'ZZ-pending'
+    if kind == 'wrong_owner': monkeypatch.setattr(p.custody, 'live_owner', lambda _: 'profile-' + '99102')
+    if kind == 'contradiction': bundle['owner_attestation']['credential_storage_only'] = True
+    if kind not in ('empty_bundle',): e['PRIMARY_SOURCE_BUNDLE'] = json.dumps(bundle)
+    if kind == 'malformed': e['PRIMARY_SOURCE_BUNDLE'] = '{'
+    if kind == 'oversize': e['PRIMARY_SOURCE_BUNDLE'] = 'Z' * 65537
+    # A valid old environment token/bundle must never rescue missing aliases.
+    e['GENI_ACCESS_TOKEN'] = 'ZZ-old-secret'; e['GENI_OAUTH_REFRESH_BUNDLE'] = ready_bundle()
+    calls = []
+    with pytest.raises((p.Blocked, ValueError)):
+        p.execute(e, data.__getitem__, lambda: 200, lambda *a, **k: calls.append(a))
+    assert calls == [] and not Path(e['SOURCE_TEMP']).exists()
+
+
+def test_same_unchanged_alias_token_checked_and_mounted(tmp_path, monkeypatch):
+    _, e, data = fixture(); e['SOURCE_TEMP'] = str(tmp_path / 'ZZ-out'); seen = []
+    monkeypatch.setattr(p.custody, 'live_owner', lambda token: seen.append(token) or 'profile-' + '99101')
+    def call(args, **kwargs):
+        if args[0] == 'docker':
+            assert (Path(e['SOURCE_TEMP']) / 'geni-token').read_text() == e['PRIMARY_SOURCE_TOKEN']
+        return SimpleNamespace(returncode=0)
+    assert p.execute(e, data.__getitem__, lambda: 200, call)
+    assert seen == [e['PRIMARY_SOURCE_TOKEN']]
+
+
+def test_reusable_exact_contract_and_no_other_caller():
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    caller = yaml.safe_load((root / p.WORKFLOW).read_text()); job = caller['jobs']['source']
+    assert set(caller['jobs']) == {'source'}
+    assert set(job) == {'if', 'uses', 'with', 'secrets'}
+    assert job['uses'] == './.github/workflows/protected-source-executor.yml'
+    assert normalize_expression(job['if']) == normalize_expression(EXPECTED_GATE)
+    assert job['secrets'] == {'PRIMARY_SOURCE_TOKEN': '${{ secrets.GENI_ACCESS_TOKEN }}',
+        'PRIMARY_SOURCE_BUNDLE': '${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}',
+        'PROTECTED_SOURCE_PACKAGE_JSON': '${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON }}',
+        'FAMILY_TREE_PAT': '${{ secrets.FAMILY_TREE_PAT }}'}
+    flow = workflow_fixture(); on = flow.get('on', flow.get(True))
+    assert set(on) == {'workflow_call'}
+    assert set(on['workflow_call']['secrets']) == set(job['secrets'])
+    assert all(x == {'required': True} for x in on['workflow_call']['secrets'].values())
+    for f in (root / '.github/workflows').glob('*.yml'):
+        if f.name != Path(p.WORKFLOW).name:
+            assert 'uses: ./.github/workflows/protected-source-executor.yml' not in f.read_text()

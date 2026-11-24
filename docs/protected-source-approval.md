@@ -97,3 +97,54 @@ Only whitespace outside literals may be removed. Artifact checks normalize
 action-reference casing before classifying all upload-artifact steps.
 Negative synthetic mutations cover changed literal whitespace and mixed-case
 extra plaintext uploads. Runtime and workflow permissions are unchanged.
+
+## Primary repository pair aliases (#863)
+
+The existing dispatch path remains the only caller and retains its run name,
+actor, exact executor/package, same-workflow PLAN and one-use checks. It calls
+`protected-source-executor.yml` by a local same-commit path. The caller has no
+environment and passes only the repository primary token and refresh bundle as
+`PRIMARY_SOURCE_TOKEN` and `PRIMARY_SOURCE_BUNDLE`. The reusable executor has
+no direct dispatch trigger. Its actual operation remains behind `father-create`
+human deployment review. The operator starts the prepared operation; the human
+approves the deployment. PLAN approval does not approve RUN.
+
+The new aliases prevent the old environment `GENI_ACCESS_TOKEN` from silently
+replacing the repository primary token. The old environment credential stays
+untouched for other workflows. No credential copy, secret deletion, OAuth
+change, privileged writer or new permission is part of this route. The private
+package and source-repository credential still use the existing environment
+secrets. The earlier setup requirement for an environment `GENI_ACCESS_TOKEN`
+is superseded for this route only: the required primary pair is the explicitly
+mapped repository pair, not environment fallback.
+
+Immediately before BOTH PLAN and RUN dispatch, inspect the complete live
+`father-create` environment secret-name list through the authenticated setup
+identity, with bounded pagination and failure on unavailable/truncated results.
+Neither alias may exist there, case-insensitively. A collision means stop and
+investigate, never delete it automatically. Also verify the package and source
+PAT environment entries, current protected environment policy and exact code
+qualification. Do not assume `GITHUB_TOKEN` can list environment secrets. There
+is no runtime secret-name inspection and no metadata credential is injected.
+This is an operator setup gate, not an atomic guarantee: an administrator can
+change environment configuration after inspection. Exact-head review, explicit
+mapping and observed alias absence are the provenance evidence; they do not
+prove origin against concurrent administrator changes.
+
+Both PLAN and RUN require a nonempty exact finalized primary bundle with the
+explicit `pinned-primary-upload-ready-v1` policy, upload readiness true and
+storage-only false. Empty, malformed, pending, legacy unattested and custody-only
+bundles stop before temporary credential files or a container are created. The
+existing custody validator checks every attestation field and binds the exact
+alias token live to its attested owner. That same unchanged token is mounted
+for the uploader. Old environment variable names cannot rescue a missing alias.
+This closes the previous gap where read-only PLAN did not check RUN readiness.
+Unknown merge status remains unknown, not false. An approved connection/readiness
+flow and the human's separate execution approval are still required.
+
+Repository secrets are resolved when a run queues, environment secrets when a
+job starts. Reconnect or partial-write races are not claimed atomic: pending
+bundle fields and owner mismatches fail closed, but owner binding alone cannot
+prove two tokens for the same owner came from one OAuth transaction. Reinspect
+connection metadata immediately before dispatch and stop if a connection write
+is in progress or uncertain. Never manufacture or edit an attestation to pass.

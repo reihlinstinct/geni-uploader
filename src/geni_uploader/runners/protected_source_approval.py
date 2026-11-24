@@ -9,6 +9,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from geni_uploader.runners import custody_preflight as custody
+
 IMAGE = 'ghcr.io/reihlinstinct/geni-uploader@sha256:2fa466f87e549d03a0a3e406047e3c733d1efdb582956c066b9530576c96c254'
 REPO = 'reihlinstinct/geni-uploader'
 WORKFLOW = '.github/workflows/protected-source-approval.yml'
@@ -138,16 +140,40 @@ def command(c, mode, temp):
     return args
 
 
+def ready_primary_pair(env):
+    """No legacy/missing bundle fallback; preserve the supplied pair unchanged.
+
+    The operator checks environment alias absence immediately before dispatch.
+    This function establishes readiness/owner binding, not atomic pair issuance.
+    """
+    token = env.get('PRIMARY_SOURCE_TOKEN', '')
+    raw = env.get('PRIMARY_SOURCE_BUNDLE', '')
+    require(type(token) is str and custody.TOKEN_SHAPE.fullmatch(token) is not None)
+    require(type(raw) is str and 0 < len(raw) <= 65536)
+    bundle = json.loads(raw)
+    require(type(bundle) is dict)
+    attestation = bundle.get('owner_attestation')
+    require(type(attestation) is dict
+            and attestation.get('policy_version') == custody.READY_POLICY
+            and attestation.get('credential_storage_only') is False
+            and attestation.get('upload_ready') is True)
+    code, _ = custody.verdict(raw, token)
+    require(code == 0)
+    return token
+
+
 def execute(env, get, clock, call=subprocess.run):
     c, mode = validate(env, get, clock)
+    token = ready_primary_pair(env)
     temp = Path(env['SOURCE_TEMP'])
     require(temp.is_absolute() and not temp.exists())
     temp.mkdir(mode=0o700)
     (temp / 'plan').mkdir(mode=0o700)
     (temp / 'encrypted').mkdir(mode=0o700)
-    for name, key in (('tree-token', 'SOURCE_TREE_PAT'), ('geni-token', 'GENI_ACCESS_TOKEN')):
+    for name, key in (('tree-token', 'SOURCE_TREE_PAT'), ('geni-token', 'PRIMARY_SOURCE_TOKEN')):
         require(bool(env.get(key)))
-        (temp / name).write_text(env[key]); (temp / name).chmod(0o600)
+        value = token if name == 'geni-token' else env[key]
+        (temp / name).write_text(value); (temp / name).chmod(0o600)
     # Encryption preflight before any source access; also guarantees age exists.
     call(['age', '-r', c['recipient'], '-o', str(temp / 'encrypted/preflight.age')],
          input=b'protected source encryption preflight', check=True, capture_output=True)
