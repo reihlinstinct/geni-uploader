@@ -3645,7 +3645,7 @@
   {
    "file": "tests/test_parent_intent_model.py",
    "line": 110,
-   "value": "profile-١",
+   "value": "profile-\u0661",
    "class": "structured-id"
   },
   {
@@ -4841,6 +4841,12 @@
    "line": 71,
    "value": "profile-1",
    "class": "structured-id"
+  },
+  {
+   "file": "docs/image-release.json",
+   "line": 18,
+   "value": "0699857657",
+   "class": "phone"
   }
  ],
  "allowlist": []
