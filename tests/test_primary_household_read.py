@@ -148,3 +148,72 @@ def test_no_write_or_secondary_workflow_wiring():
     assert 'secrets.PRIMARY_HOUSEHOLD_READ_JSON' in s and 'GENI_SECONDARY' not in s
     assert 'contents: read' in s and 'actions: read' in s and 'persist-credentials: false' in s
     assert 'primary_household_read' in s and 'custody_preflight' not in s
+
+
+def guid_config():
+    c = config()
+    for k in ('profiles', 'unions'): c.pop(k)
+    return dict(c, schema=3, target_guid='990005', target_name='ZZ Target')
+
+
+class GuidClient(Client):
+    def __init__(self, token, c):
+        super().__init__(token, c)
+        self.sequence = ['/api/profile?fields=id', '/api/' + c['owner'] + '?fields=id',
+                         '/api/profile-g' + c['target_guid'] + '?fields=id']
+    def admit_family(self, target):
+        self.sequence.append('/api/' + target + '/immediate-family?only_ids=true')
+    def request(self, method, route):
+        if '/profile-g' in route:
+            self.calls.append(route)
+            return {'id': 'profile-990006', 'guid': '990005', 'first_name': 'ZZ', 'last_name': 'Target'}
+        return super().request(method, route)
+
+
+def test_guid_resolver_new_entrypoint(tmp_path):
+    env = environment(tmp_path); raw = canonical(guid_config())
+    env.update(PRIMARY_READ_CONFIG_JSON=raw.decode(), PRIMARY_READ_CONFIG_SHA256=sha(raw))
+    clients = []; evidence = []
+    def factory(*args):
+        c = GuidClient(*args); clients.append(c); return c
+    def seal(_, raw):
+        evidence.append(raw); return b'ZZcipher'
+    assert p.execute(env, github, clock=lambda: 200, factory=factory, seal=seal)
+    assert len(clients[0].calls) == 4
+    final = json.loads(evidence[-1])
+    assert final['resolved_target'] == 'profile-990006'
+    assert final['coverage'] == 'one_visible_immediate_family_not_complete_tree'
+
+
+@pytest.mark.parametrize('bad', [{'id': 'profile-990006', 'guid': '990007', 'first_name': 'ZZ', 'last_name': 'Target'},
+    {'id': 'profile-990006', 'guid': '990005', 'first_name': 'Wrong', 'last_name': 'Target'},
+    {'id': 'bad', 'guid': '990005', 'first_name': 'ZZ', 'last_name': 'Target'}])
+def test_guid_wrong_identity_no_family(bad):
+    client = GuidClient('ZZ-token-123', guid_config()); old = client.request
+    def request(method, route):
+        if '/profile-g' in route:
+            client.calls.append(route); return bad
+        return old(method, route)
+    client.request = request
+    r = p.observe_guid(guid_config(), client, lambda _: None, lambda: 200)
+    assert r['phase'] == 'STOPPED' and len(client.calls) == 3
+
+
+def test_guid_real_transport_closed_order(monkeypatch):
+    monkeypatch.setattr(p.time, 'time', lambda: 200)
+    monkeypatch.setattr(p.time, 'sleep', lambda _: None)
+    v = p.GuidVendor('ZZ-token-123', guid_config())
+    for method, route in [('POST', v.sequence[0]), ('GET', '/api/profile-990006'),
+                          ('GET', v.sequence[2])]:
+        with pytest.raises(Blocked): v.admit_vendor(method, route)
+    for route in v.sequence[:3]: v.admit_vendor('GET', route)
+    with pytest.raises(Blocked): v.admit_vendor('GET', v.sequence[0])
+    v.admit_family('profile-990006')
+    v.admit_vendor('GET', v.sequence[3])
+    with pytest.raises(Blocked): v.admit_family('profile-990007')
+    assert v.calls == 4
+
+
+def test_guid_extra_config_forbidden():
+    c = guid_config(); c['url'] = 'https://evil.invalid'
+    with pytest.raises(Blocked): p.configuration(canonical(c))

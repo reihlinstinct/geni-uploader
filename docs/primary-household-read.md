@@ -36,3 +36,14 @@ Missing children and merge fields stay unknown, never absence or permission to
 create. Live success requires inspecting encrypted results, not a green badge.
 Genuine provider-scoped read-only versus read+write OAuth request links remain
 separate work and are not satisfied by this bounded consumer.
+
+Schema 3 handles an approved website GUID when its canonical API node has not
+been established. It pins owner/name, target_guid/target_name, recipient and
+expiry only. Two owner checks precede one fixed /api/profile-gGUID resolution.
+The response must match GUID and target name and supply a canonical profile ID.
+Only then may a fourth GET read that exact ID's immediate family. No arbitrary
+URL, union guesses, followed edges or profile-GUID substitution is allowed.
+This captures one visible family graph and canonical nodes for later exact
+reconciliation, not complete subtree/dedupe. The four-read client is closed and
+retains encrypted responses before validation; invalid resolution stops before
+family access. This route requires the same protected separate read approval.
