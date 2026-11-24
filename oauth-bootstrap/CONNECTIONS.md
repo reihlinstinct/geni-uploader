@@ -190,3 +190,32 @@ The vendor documents that blank fields may be omitted but does NOT define a
 missing Boolean as false, so the unknown status is preserved permanently rather
 than assumed. Deploying this opt-in requires the owner's explicit approval for
 unknown-merge primary custody; it does not by itself authorize any upload.
+
+## Explicit primary upload-readiness opt-in (#848)
+
+`PRIMARY_ALLOW_UPLOAD_READY=true` is an optional server-side setting, valid
+only in normal connection mode with a pinned primary owner. Other values fail
+setup; absence retains strict behavior: the readiness route fails closed.
+
+When configured, the start page's separate "Connect primary and enable
+uploads" form (POST /start-ready) runs the same reviewed connection flow,
+with the readiness choice carried only in the one-time server-side state
+payload, never in callback input. The primary bundle's `owner_attestation` is
+then written with `credential_storage_only:false`, `upload_ready:true` and
+policy_version `pinned-primary-upload-ready-v1`; the observed merge status is
+recorded as-is (unknown-merge primary still requires
+`PRIMARY_ALLOW_UNKNOWN_MERGE`). Readiness mode never produces a legacy
+unattested bundle. Secondary and tertiary have no readiness route and the
+state store rejects a readiness mode for any other destination or purpose.
+Removing the setting mid-flight stops the callback before any write.
+
+Upload-capable run paths validate this attestation in the custody preflight:
+the ready policy pin is accepted only with consistent flags and a live
+read-only binding of the run's access token to the attested owner node.
+Whenever this setting is enabled, a primary reconnect in the default custody
+mode always writes a custody attestation (pinned-primary-custody-v1,
+credential_storage_only:true, upload_ready:false), whether or not the
+unknown-merge opt-in is set and whatever the observed merge status. It never
+yields a legacy unattested bundle, so reconnecting always revokes readiness. Deploying this opt-in requires the owner's
+explicit approval for upload readiness; every run remains the owner's own
+dispatch.

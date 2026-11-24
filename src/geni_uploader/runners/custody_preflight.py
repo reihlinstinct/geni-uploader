@@ -6,9 +6,10 @@ owner_attestation whose upload_ready is not explicitly true, when the bundle
 is malformed or partial, or when its write transaction is not yet final
 (pending fields still present). Legacy strict bundles (no attestation key at
 all) keep working unchanged and are never probed. An upload-ready
-attestation is accepted only after the supplied access token is bound live,
-read-only, to the attested owner node. Prints fixed-format lines only and
-never prints any secret material.
+attestation is accepted only when its policy pin is the reviewed
+upload-readiness version, its custody flags are consistent, and the supplied
+access token is bound live, read-only, to the attested owner node. Prints
+fixed-format lines only and never prints any secret material.
 """
 from __future__ import annotations
 
@@ -30,7 +31,9 @@ ATTESTATION_KEYS = {
     "upload_ready",
 }
 MERGE_STATUSES = {"unknown", "explicit_false"}
-POLICY_VERSIONS = {"pinned-primary-custody-v1", "pinned-secondary-custody-v1"}
+CUSTODY_POLICIES = {"pinned-primary-custody-v1", "pinned-secondary-custody-v1"}
+READY_POLICY = "pinned-primary-upload-ready-v1"
+POLICY_VERSIONS = CUSTODY_POLICIES | {READY_POLICY}
 TOKEN_SHAPE = re.compile(r"[A-Za-z0-9._~-]{8,4096}\Z")
 OWNER_SHAPE = re.compile(r"profile-[0-9]{1,30}\Z")
 OBSERVED_AT_SKEW_SECONDS = 300
@@ -117,7 +120,8 @@ def verdict(raw, access_token=None, owner_lookup=None):
         return 3, "custody-preflight: refuse (attestation merge status is not a known value)"
     if not _observed_at_valid(attestation["observed_at"]):
         return 3, "custody-preflight: refuse (attestation observation time is not a valid past timestamp)"
-    if attestation["policy_version"] not in POLICY_VERSIONS:
+    policy = attestation["policy_version"]
+    if policy not in POLICY_VERSIONS:
         return 3, "custody-preflight: refuse (attestation policy version is not a pinned known value)"
     storage_only = attestation["credential_storage_only"]
     upload_ready = attestation["upload_ready"]
@@ -126,8 +130,12 @@ def verdict(raw, access_token=None, owner_lookup=None):
     if storage_only and upload_ready:
         return 3, "custody-preflight: refuse (contradictory custody flags: storage-only cannot be upload-ready)"
     if upload_ready is not True:
+        if policy not in CUSTODY_POLICIES:
+            return 3, "custody-preflight: refuse (attestation policy pin does not match custody flags)"
         return 2, ("custody-preflight: refuse (custody-only credential, merge_status=%s, "
                    "upload_ready is not true; uploads stay blocked)" % attestation["merge_status"])
+    if policy != READY_POLICY:
+        return 3, "custody-preflight: refuse (attestation policy pin does not permit upload readiness)"
     if not _non_empty(access_token) or TOKEN_SHAPE.fullmatch(access_token) is None:
         return 3, "custody-preflight: refuse (access token missing or malformed for owner binding)"
     lookup = owner_lookup if owner_lookup is not None else live_owner
