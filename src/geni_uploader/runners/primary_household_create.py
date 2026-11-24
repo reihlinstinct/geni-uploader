@@ -1,0 +1,154 @@
+"""Separate primary-only household create consumer. No dispatch or custody promotion."""
+import copy
+import os
+import re
+import time
+import urllib.request
+from pathlib import Path
+
+from geni_uploader.core.people import require
+from geni_uploader.runners import custody_preflight as custody
+from geni_uploader.runners import primary_household_read as reader
+from geni_uploader.runners import protected_source_approval as gate
+from geni_uploader.runners.geni_protected_household_create import (
+    HTTPS,
+    IO,
+    PrivateGit,
+    ScopedVendor,
+    Store,
+    canonical,
+    config,
+    core,
+    decode,
+    encrypt,
+    setup_failure,
+    sha,
+)
+
+WORKFLOW = '.github/workflows/primary-household-create.yml'
+CONFIRM = 'CREATE_APPROVED_PRIMARY_HOUSEHOLD'
+
+
+def admission(raw, token, owner):
+    attestation = reader.admission(raw, token, owner)
+    require(attestation['policy_version'] == custody.READY_POLICY
+            and attestation['credential_storage_only'] is False
+            and attestation['upload_ready'] is True)
+    return attestation
+
+
+def envelope(env, get):
+    for k, v in (('GITHUB_REPOSITORY', gate.REPO), ('GITHUB_EVENT_NAME', 'workflow_dispatch'),
+                 ('GITHUB_REF', 'refs/heads/master'), ('GITHUB_ACTOR', 'reihlinstinct'),
+                 ('GITHUB_TRIGGERING_ACTOR', 'reihlinstinct'), ('GITHUB_RUN_ATTEMPT', '1'),
+                 ('PRIMARY_CREATE_CONFIRM', CONFIRM)):
+        require(env.get(k) == v)
+    executor = env.get('PRIMARY_CREATE_EXECUTOR_SHA', '')
+    run_id = env.get('GITHUB_RUN_ID', '')
+    require(re.fullmatch(r'[a-f0-9]{40}', executor) and executor == env.get('GITHUB_SHA'))
+    require(re.fullmatch(r'[1-9][0-9]{0,19}', run_id))
+    r = get('actions/runs/' + run_id)
+    require(r['head_sha'] == executor and r['run_attempt'] == 1 and r['path'] == WORKFLOW
+            and r['head_branch'] == 'master' and r['event'] == 'workflow_dispatch'
+            and r['actor']['login'] == r['triggering_actor']['login'] == 'reihlinstinct')
+    p = get('environments/primary-household-create')
+    require(p['can_admins_bypass'] is False
+            and p['deployment_branch_policy'] == {'protected_branches': False, 'custom_branch_policies': True}
+            and len(p['protection_rules']) == 2
+            and {x['type'] for x in p['protection_rules']} == {'required_reviewers', 'branch_policy'})
+    reviewer = next(x for x in p['protection_rules'] if x['type'] == 'required_reviewers')
+    require(reviewer['prevent_self_review'] is True and len(reviewer['reviewers']) == 1
+            and reviewer['reviewers'][0]['reviewer']['login'] == 'reihl')
+    branches = get('environments/primary-household-create/deployment-branch-policies')
+    require(branches['total_count'] == 1 and len(branches['branch_policies']) == 1
+            and branches['branch_policies'][0] == dict(branches['branch_policies'][0],
+                                                       name='master', type='branch'))
+
+
+
+def execute(env, get, *, clock=time.time):
+    envelope(env, get)
+    debug = env.get('PRIMARY_CREATE_DEBUG')
+    require(debug in ('1', 'true'))
+    raw = env.get('PRIMARY_CREATE_CONFIG_JSON', '').encode()
+    c = config(decode(raw))
+    require(env.get('PRIMARY_CREATE_CONFIG_SHA256') == sha(raw))
+    require(clock() < c['expires_at'] <= clock() + 3600)
+    attestation = admission(env.get('GENI_OAUTH_REFRESH_BUNDLE', ''),
+                            env.get('GENI_ACCESS_TOKEN', ''), c['owner'])
+    encrypt(c['recipient'], b'household create encryption preflight')
+    out = Path(env['PRIMARY_CREATE_OUTPUT_DIR'])
+    require(out.is_absolute() and not out.exists())
+    out.mkdir(mode=0o700)
+    snapshots = 0
+
+    def save(report):
+        nonlocal snapshots
+        report = dict(copy.deepcopy(report), mode='geni_protected_household', production_enabled=True,
+                      executor_sha=env['GITHUB_SHA'],
+                      run_id=env['GITHUB_RUN_ID'], recorded_at=int(clock()),
+                      config_sha256=sha(raw), custody_attestation=attestation,
+                      token_write_scope='UNPROVED', refresh=False, credential_changes=False)
+        cipher = encrypt(c['recipient'], canonical(report))
+        fd = os.open(out / ('evidence-' + str(snapshots) + '.age'),
+                     os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        snapshots += 1
+        with os.fdopen(fd, 'wb') as f:
+            f.write(cipher)
+            f.flush()
+            os.fsync(f.fileno())
+        return cipher
+
+    stage = 'github_credential'
+    try:
+        github = HTTPS('api.github.com', env.get('PRIMARY_CREATE_TREE_PAT', ''), github=True,
+                       capture_failure=True)
+        stage = 'private_source'
+        private = PrivateGit(github, c['data_repo'], c['data_sha'], c['owner'])
+        approved = private.load(c['data_path'])
+        stage = 'plan_hash'
+        require(sha(canonical(approved)) == c['plan_sha256'])
+        stage = 'plan_schema'
+        approved = core.plan(approved)
+        stage = 'plan_config_consistency'
+        require(all(approved[key] == c[key] for key in
+                    ('owner', 'anchor', 'target_union', 'expect_name', 'allow_unknown_merge', 'expires_at')))
+        stage = 'vendor_credential'
+        vendor = ScopedVendor(env.get('GENI_ACCESS_TOKEN', ''), approved)
+        stage = 'execute_or_storage'
+        report = core.execute(approved, IO(vendor, debug=debug in ('1', 'true'), evidence=save), Store(private), save, clock)
+        return report['phase'] == 'VERIFIED'
+    except Exception as exc:  # noqa: BLE001 - terminal boundary, no external text
+        save({'phase': 'STOPPED', 'retry_allowed': False, 'stage': 'setup_or_storage',
+              'failure': setup_failure(stage, exc)})
+        return False
+
+
+
+def github_get(token, path):
+    require(re.fullmatch(r'actions/runs/[1-9][0-9]{0,19}', path)
+            or path in ('environments/primary-household-create',
+                        'environments/primary-household-create/deployment-branch-policies'))
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_args):
+            raise gate.Blocked()
+    request = urllib.request.Request('https://api.github.com/repos/' + gate.REPO + '/' + path,
+        headers={'Authorization': 'Bearer ' + token, 'Accept': 'application/vnd.github+json'})
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=30) as response:
+        return decode(response.read(1_000_001))
+
+
+
+def main():
+    try:
+        env = os.environ
+        ok = execute(env, lambda path: github_get(env['GITHUB_TOKEN'], path))
+    except Exception:  # noqa: BLE001 - fixed output only
+        ok = False
+    print('primary household creates verified; inspect encrypted evidence; no retry' if ok else
+          'primary household creates stopped; inspect encrypted evidence; no retry or credential changes')
+    return 0 if ok else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
