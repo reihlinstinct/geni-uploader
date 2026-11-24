@@ -222,3 +222,28 @@ def test_guid_real_transport_closed_order(monkeypatch):
 def test_guid_extra_config_forbidden():
     c = guid_config(); c['url'] = 'https://evil.invalid'
     with pytest.raises(Blocked): p.configuration(canonical(c))
+
+
+def test_new_github_wrapper_exact_read_environment(monkeypatch):
+    import urllib.request
+    requests = []
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def read(self, cap):
+            assert cap == 1_000_001
+            return b'{"can_admins_bypass":false}'
+    class Opener:
+        def open(self, request, timeout):
+            requests.append((request.full_url, request.get_method(), timeout))
+            return Response()
+    monkeypatch.setattr(urllib.request, 'build_opener', lambda *_: Opener())
+    for path in ['environments/secondary-readonly-evidence',
+                 'environments/secondary-readonly-evidence/deployment-branch-policies',
+                 'actions/runs/990001']:
+        assert p.github_get('ZZgithub', path) == {'can_admins_bypass': False}
+    assert all(method == 'GET' and timeout == 30 for _, method, timeout in requests)
+    for path in ['environments/father-create', 'actions/secrets',
+                 'environments/secondary-readonly-evidence/secrets', 'https://evil.invalid']:
+        with pytest.raises(Blocked): p.github_get('ZZgithub', path)
+    assert len(requests) == 3
