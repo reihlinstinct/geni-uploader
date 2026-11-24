@@ -94,7 +94,7 @@ def test_real_new_entrypoint_private_source_primary_transport_proofs(tmp_path, m
     lambda b: b['owner_attestation'].update(policy_version='pinned-primary-custody-v1',
         credential_storage_only=True, upload_ready=False),
     lambda b: b['owner_attestation'].update(policy_version='pinned-secondary-custody-v1'),
-    lambda b: b['owner_attestation'].update(owner_node='profile-990009'),
+    lambda b: b['owner_attestation'].update(owner_node='profile-990004'),
     lambda b: b['owner_attestation'].update(upload_ready=False),
     lambda b: b['owner_attestation'].update(credential_storage_only=True),
     lambda b: b.update(schema=True),
@@ -146,7 +146,7 @@ def test_wrong_live_owner_no_profile_post(tmp_path, monkeypatch):
         v = original(*args); request = v.request
         def wrong(method, route, body=None):
             if route.startswith('/api/profile?'):
-                return {'id': 'profile-990009', 'first_name': 'ZZ', 'last_name': 'Owner'}
+                return {'id': 'profile-990004', 'first_name': 'ZZ', 'last_name': 'Owner'}
             return request(method, route, body)
         v.request = wrong
         return v
