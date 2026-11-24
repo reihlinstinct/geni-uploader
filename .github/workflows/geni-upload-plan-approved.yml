@@ -12,10 +12,17 @@ permissions:
 
 jobs:
   go:
-    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.actor == 'reihl' && github.triggering_actor == 'reihl' }}
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.actor == 'reihl' && github.triggering_actor == 'reihl' && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
     uses: ./.github/workflows/geni-upload.yml
     with:
       mode: plan
       visual_review: false
       confirm: ""
-    secrets: inherit
+    secrets:
+      GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
+      GENI_OAUTH_REFRESH_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
+      FAMILY_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
+      PRIVATE_REPO_URL: ${{ secrets.PRIVATE_REPO_URL }}
+      PRIVATE_REF: ${{ secrets.PRIVATE_REF }}
+      PRIVATE_EXPECT_SHA: ${{ secrets.PRIVATE_EXPECT_SHA }}
+      MANIFEST_PATH: ${{ secrets.MANIFEST_PATH }}

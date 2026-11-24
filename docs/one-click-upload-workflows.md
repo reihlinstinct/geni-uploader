@@ -13,3 +13,13 @@ Protected log names include the global run id
 caller's run number, which is counted per workflow, so the plan wrapper, the
 run wrapper and the original workflow could otherwise write the same file name
 on the shared private branch. The run id is unique across all of them.
+
+Controls (enforced in both wrappers and again in the called workflow): repository
+`reihlinstinct/geni-uploader`, event `workflow_dispatch`, actor and triggering
+actor `reihl`, ref `refs/heads/master`, `run_attempt == 1` (a re-run of a
+finished run is refused). The called workflow validates `mode` against an
+allowlist and `confirm` against empty or `YES` before anything else runs, so an
+arbitrary string cannot pass through any entry route. Secrets are passed
+explicitly, the seven the upload uses, never `secrets: inherit`.
+tests/test_one_click_wrappers.py checks these semantically and with negative
+mutations.

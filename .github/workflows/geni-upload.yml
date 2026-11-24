@@ -43,6 +43,21 @@ on:
       confirm:
         type: string
         default: ""
+    secrets:
+      GENI_ACCESS_TOKEN:
+        required: true
+      GENI_OAUTH_REFRESH_BUNDLE:
+        required: true
+      FAMILY_TREE_PAT:
+        required: true
+      PRIVATE_REPO_URL:
+        required: true
+      PRIVATE_REF:
+        required: true
+      PRIVATE_EXPECT_SHA:
+        required: true
+      MANIFEST_PATH:
+        required: true
 
 permissions:
   contents: none   # the built-in GITHUB_TOKEN is unused; all git goes through the scoped PAT
@@ -56,7 +71,7 @@ jobs:
     # User-only manual dispatch. Agents never invoke this workflow or its token.
     # Explicit personal account, not the automation repository owner.
     # No cron, push, pull_request or repository_dispatch trigger is permitted.
-    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.actor == 'reihl' && github.triggering_actor == 'reihl' }}
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.actor == 'reihl' && github.triggering_actor == 'reihl' && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -67,6 +82,21 @@ jobs:
       AGE_VERSION: v1.3.2
       AGE_SHA256: cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
     steps:
+      - name: Validate mode and confirm (allowlist, applies to every entry route)
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -eu
+          case "$MODE" in
+            plan|run|details-plan|details-repair|selftest|whoami|contrast|guidmap|pguid|listing-shape) ;;
+            *) echo "mode rejected"; exit 1 ;;
+          esac
+          case "$CONFIRM" in
+            ""|YES) ;;
+            *) echo "confirm rejected"; exit 1 ;;
+          esac
+
       - name: Install age (pinned release, checksum-verified)
         run: |
           set -euo pipefail
