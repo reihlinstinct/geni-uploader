@@ -175,10 +175,18 @@ def ready_primary_pair(env):
     print('source-gate: primary-pair-shape:pass')
     print('source-gate: primary-readiness-attestation:start')
     attestation = bundle.get('owner_attestation')
-    require(type(attestation) is dict
-            and attestation.get('policy_version') == custody.READY_POLICY
-            and attestation.get('credential_storage_only') is False
-            and attestation.get('upload_ready') is True)
+    print('source-gate: readiness-object:start')
+    require(type(attestation) is dict)
+    print('source-gate: readiness-object:pass')
+    print('source-gate: readiness-policy:start')
+    require(attestation.get('policy_version') == custody.READY_POLICY)
+    print('source-gate: readiness-policy:pass')
+    print('source-gate: readiness-not-storage-only:start')
+    require(attestation.get('credential_storage_only') is False)
+    print('source-gate: readiness-not-storage-only:pass')
+    print('source-gate: readiness-enabled:start')
+    require(attestation.get('upload_ready') is True)
+    print('source-gate: readiness-enabled:pass')
     print('source-gate: primary-readiness-attestation:pass')
     print('source-gate: primary-final-custody-owner-binding:start')
     code, _ = custody.verdict(raw, token)
