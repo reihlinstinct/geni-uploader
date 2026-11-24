@@ -106,6 +106,32 @@ def findings(root):
                     yield name, lineno, m.group(), 'structured-id'
 
 
+def forbidden_values():
+    """Owner-specific identifiers that must never appear in the tree.
+
+    The values are NOT stored in the repository (an 8-digit id would fall to
+    a brute-force of any hash): they come from the FORBIDDEN_IDENTIFIERS
+    environment variable (newline or comma separated), supplied in CI by a
+    repository secret and locally by the maintainer's shell.
+    """
+    raw = os.environ.get('FORBIDDEN_IDENTIFIERS', '')
+    return sorted({v.strip() for v in re.split(r'[\n,]', raw) if len(v.strip()) >= 6})
+
+
+def forbidden_findings(root, values):
+    for name, path in tracked_files(root):
+        if any(v in name for v in values):
+            yield name, 0, '<forbidden-identifier>', 'forbidden-id'
+        try:
+            lines = path.read_text(encoding='utf-8').splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        for lineno, line in enumerate(lines, 1):
+            if any(v in line for v in values):
+                # Never echo the matched value: the log is public.
+                yield name, lineno, '<forbidden-identifier>', 'forbidden-id'
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--root', default='.')
@@ -220,7 +246,14 @@ def main():
                         print(f'baseline growth without review label: {f}:{n}: {c} {v}')
                     print('baseline additions in a PR require the '
                           "'synthetic-baseline-grow' label (owner-reviewed)")
-    violations = len(bad) + len(stale) + growth_violations
+    values = forbidden_values()
+    forbidden = sorted(set(forbidden_findings(root, values))) if values else []
+    for f, n, v, c in forbidden:
+        print(f'forbidden identifier: {f}:{n}')
+    if not values:
+        print('forbidden-identifier list not supplied (FORBIDDEN_IDENTIFIERS unset); '
+              'skipped, expected only for fork pull requests and local runs')
+    violations = len(bad) + len(stale) + growth_violations + len(forbidden)
     print(f'public placeholder check: {violations} violations')
     return 1 if violations else 0
 

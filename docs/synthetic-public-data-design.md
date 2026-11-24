@@ -71,6 +71,15 @@ excluding `synthetic/`, itself and its tests, and flags:
   `union_id:` JSON/YAML values and `profile-<digits>` / `union-<digits>`
   tokens - checked against the persona set and the baseline (see Migration).
 
+- **Owner-specific forbidden identifiers**: the maintainer's own real
+  identifiers are never written to the repository, not even as a hash (a
+  short numeric id falls to brute force). The scanner reads them from the
+  `FORBIDDEN_IDENTIFIERS` environment variable (newline or comma separated;
+  CI supplies it from the repository Actions secret of the same name) and
+  fails on any tracked file whose path or text contains one, without
+  printing the value. Pull requests from forks do not receive the secret, so
+  the check is skipped there with an explicit notice and re-runs on merge.
+
 The scanner contains only regexes, the check-digit function, the reserved
 range definitions and the baseline file - no list of real names, numbers or
 IDs and no lookup against any external source. Human names are NOT

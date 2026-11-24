@@ -554,3 +554,23 @@ def test_base_baseline_wrong_type_fails_cleanly(tmp_path):
     assert result.returncode == 1
     assert 'base baseline must be a JSON object' in result.stdout
     assert 'Traceback' not in result.stderr
+
+
+def test_forbidden_identifier_from_env_flagged_without_echo(tmp_path):
+    fake = '55501234'  # synthetic stand-in, not a real identifier
+    subprocess.run(['git', 'init', '-q'], cwd=tmp_path, check=True)
+    (tmp_path / 'notes.md').write_text(f'see {fake} here\n', encoding='utf-8')
+    subprocess.run(['git', 'add', '.'], cwd=tmp_path, check=True)
+    result = run_checker('--root', str(tmp_path), env={'FORBIDDEN_IDENTIFIERS': fake})
+    assert result.returncode == 1
+    assert 'forbidden identifier: notes.md:1' in result.stdout
+    assert fake not in result.stdout
+
+
+def test_forbidden_identifier_unset_is_skipped_and_clean_tree_passes(tmp_path):
+    subprocess.run(['git', 'init', '-q'], cwd=tmp_path, check=True)
+    (tmp_path / 'notes.md').write_text('nothing here\n', encoding='utf-8')
+    subprocess.run(['git', 'add', '.'], cwd=tmp_path, check=True)
+    result = run_checker('--root', str(tmp_path))
+    assert result.returncode == 0
+    assert 'FORBIDDEN_IDENTIFIERS unset' in result.stdout
