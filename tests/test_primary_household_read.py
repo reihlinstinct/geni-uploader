@@ -1,6 +1,7 @@
 """Synthetic admission and workflow envelope; no external network."""
 import copy
 import json
+
 import pytest
 
 from geni_uploader.core.people import Blocked
@@ -9,42 +10,42 @@ from geni_uploader.runners.one_time_parent_pilot import canonical, sha
 
 
 def config():
-    return dict(schema=1, owner='profile-990001', expect_name='ZZ Owner',
-                recipient='age1' + 'a' * 58, expires_at=900,
-                profiles=['profile-990001', 'profile-990002'], unions=['union-990003'])
+    return {'schema': 1, 'owner': 'profile-990001', 'expect_name': 'ZZ Owner',
+                'recipient': 'age1' + 'a' * 58, 'expires_at': 900,
+                'profiles': ['profile-990001', 'profile-990002'], 'unions': ['union-990003']}
 
 
 def bundle():
-    return dict(schema=1, client_id='ZZclient', client_secret='ZZsecret',
-                redirect_uri='https://example.invalid/callback', refresh_token='ZZrefresh',
-                owner_attestation=dict(owner_node='profile-990001', merge_status='unknown',
-                    observed_at='2026-01-01T00:00:00+00:00', policy_version='pinned-primary-custody-v1',
-                    credential_storage_only=True, upload_ready=False))
+    return {'schema': 1, 'client_id': 'ZZclient', 'client_secret': 'ZZsecret',
+                'redirect_uri': 'https://example.invalid/callback', 'refresh_token': 'ZZrefresh',
+                'owner_attestation': {'owner_node': 'profile-990001', 'merge_status': 'unknown',
+                    'observed_at': '2026-01-01T00:00:00+00:00', 'policy_version': 'pinned-primary-custody-v1',
+                    'credential_storage_only': True, 'upload_ready': False}}
 
 
 def environment(tmp_path):
     raw = canonical(config())
-    return dict(GITHUB_REPOSITORY='reihlinstinct/geni-uploader', GITHUB_EVENT_NAME='workflow_dispatch',
-                GITHUB_REF='refs/heads/master', GITHUB_ACTOR='reihlinstinct',
-                GITHUB_TRIGGERING_ACTOR='reihlinstinct', GITHUB_RUN_ATTEMPT='1',
-                GITHUB_SHA='a' * 40, GITHUB_RUN_ID='990001', PRIMARY_READ_EXECUTOR_SHA='a' * 40,
-                PRIMARY_READ_CONFIRM=p.CONFIRM, PRIMARY_READ_CONFIG_JSON=raw.decode(),
-                PRIMARY_READ_CONFIG_SHA256=sha(raw), GENI_ACCESS_TOKEN='ZZ-token-123',
-                GENI_OAUTH_REFRESH_BUNDLE=json.dumps(bundle()),
-                PRIMARY_READ_OUTPUT_DIR=str(tmp_path / 'output'))
+    return {'GITHUB_REPOSITORY': 'reihlinstinct/geni-uploader', 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+                'GITHUB_REF': 'refs/heads/master', 'GITHUB_ACTOR': 'reihlinstinct',
+                'GITHUB_TRIGGERING_ACTOR': 'reihlinstinct', 'GITHUB_RUN_ATTEMPT': '1',
+                'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '990001', 'PRIMARY_READ_EXECUTOR_SHA': 'a' * 40,
+                'PRIMARY_READ_CONFIRM': p.CONFIRM, 'PRIMARY_READ_CONFIG_JSON': raw.decode(),
+                'PRIMARY_READ_CONFIG_SHA256': sha(raw), 'GENI_ACCESS_TOKEN': 'ZZ-token-123',
+                'GENI_OAUTH_REFRESH_BUNDLE': json.dumps(bundle()),
+                'PRIMARY_READ_OUTPUT_DIR': str(tmp_path / 'output')}
 
 
 def github(path):
     if path == 'actions/runs/990001':
-        return dict(head_sha='a' * 40, run_attempt=1, path=p.WORKFLOW, head_branch='master',
-                    event='workflow_dispatch', actor={'login': 'reihlinstinct'},
-                    triggering_actor={'login': 'reihlinstinct'})
+        return {'head_sha': 'a' * 40, 'run_attempt': 1, 'path': p.WORKFLOW, 'head_branch': 'master',
+                    'event': 'workflow_dispatch', 'actor': {'login': 'reihlinstinct'},
+                    'triggering_actor': {'login': 'reihlinstinct'}}
     if path == 'environments/father-create':
-        return dict(can_admins_bypass=False, protection_rules=[dict(type='branch_policy'),
-            dict(type='required_reviewers', prevent_self_review=True,
-                 reviewers=[{'reviewer': {'login': 'reihl'}}])])
+        return {'can_admins_bypass': False, 'protection_rules': [{'type': 'branch_policy'},
+            {'type': 'required_reviewers', 'prevent_self_review': True,
+                 'reviewers': [{'reviewer': {'login': 'reihl'}}]}]}
     assert path == 'environments/father-create/deployment-branch-policies'
-    return dict(total_count=1, branch_policies=[dict(name='master', type='branch')])
+    return {'total_count': 1, 'branch_policies': [{'name': 'master', 'type': 'branch'}]}
 
 
 class Client:
@@ -59,8 +60,8 @@ class Client:
             return {'focus': {'id': target}, 'nodes': {target: {'edges': {}}}}
         if target.startswith('union-'):
             return {'id': target, 'partners': ['profile-990001']}
-        return dict(id='profile-990001' if target == 'profile' else target,
-                    first_name='ZZ', last_name='Owner')
+        return {'id': 'profile-990001' if target == 'profile' else target,
+                    'first_name': 'ZZ', 'last_name': 'Owner'}
 
 
 def test_new_entrypoint_real_admission_and_custody_unchanged(tmp_path):
@@ -132,7 +133,7 @@ def test_wrong_live_owner_stops_before_targets(tmp_path):
     class Wrong(Client):
         def request(self, method, route):
             super().request(method, route)
-            return dict(id='profile-990004', first_name='ZZ', last_name='Owner')
+            return {'id': 'profile-990004', 'first_name': 'ZZ', 'last_name': 'Owner'}
     def factory(*args):
         c = Wrong(*args); clients.append(c); return c
     assert not p.execute(environment(tmp_path), github, clock=lambda: 200,
