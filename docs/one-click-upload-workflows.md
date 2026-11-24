@@ -5,7 +5,7 @@ upload without any dispatch fields: "Geni upload - PLAN, approved package
 (one click)" (mode plan, no writes) and "Geni upload - RUN, approved package
 (one click = approval)" (mode run, uploads). They take no inputs, call
 `geni-upload.yml` with fixed values, and keep its gate: a workflow_dispatch
-event with actor and triggering actor `reihl`. Agents never dispatch them.
+event with the actor controls described below. The maintainer may dispatch PLAN only, as detailed below.
 The custody preflight still refuses a custody-only or mismatched credential.
 
 Protected log names include the global run id
@@ -15,8 +15,7 @@ run wrapper and the original workflow could otherwise write the same file name
 on the shared private branch. The run id is unique across all of them.
 
 Controls (enforced in both wrappers and again in the called workflow): repository
-`reihlinstinct/geni-uploader`, event `workflow_dispatch`, actor and triggering
-actor `reihl`, ref `refs/heads/master`, `run_attempt == 1` (a re-run of a
+`reihlinstinct/geni-uploader`, event `workflow_dispatch`, matching actor and triggering actor, ref `refs/heads/master`, `run_attempt == 1` (a re-run of a
 finished run is refused). The called workflow validates `mode` against an
 allowlist and `confirm` against empty or `YES` before anything else runs, so an
 arbitrary string cannot pass through any entry route. Secrets are passed
@@ -25,3 +24,12 @@ tests/test_one_click_wrappers.py checks these semantically and with negative
 mutations.
 
 The compact explicit secret declarations retain the master synthetic sentinel line mapping. Gate tests require the entire expression, reject added OR clauses, and execute the first-step shell allowlist against supported and invalid input values. These local tests do not prove GitHub runtime context inheritance.
+
+## Preparation without a human click (#857)
+
+The maintainer account may now start the fixed PLAN wrapper. In the called
+workflow it is permitted only with plan mode, empty confirmation, false visual
+review, both actor fields matching, master and first attempt. The user-only RUN
+wrapper is unchanged. No preparation click is requested from the user. A successful
+plan is evidence about the staged package and existing-source state, not approval
+to upload. The user still starts the final RUN after seeing the reviewed plan.

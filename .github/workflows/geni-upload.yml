@@ -37,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   upload:
-    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.actor == 'reihl' && github.triggering_actor == 'reihl' && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && ((github.actor == 'reihl' && github.triggering_actor == 'reihl') || (github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && inputs.mode == 'plan' && inputs.confirm == '' && inputs.visual_review == false)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
