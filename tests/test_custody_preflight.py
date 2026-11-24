@@ -277,7 +277,7 @@ class FakeResponse:
 
 class FakeConnection:
     response = FakeResponse(200, b'{"id": "profile-99000"}')
-    requests = []
+    requests = []  # noqa: RUF012 - class-level request log shared by the fake
 
     def __init__(self, host, timeout=None):
         assert host == "www.geni.com"
