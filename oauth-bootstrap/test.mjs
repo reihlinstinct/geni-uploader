@@ -1101,3 +1101,35 @@ test('consumed callback cannot mint another acknowledgement receipt',async()=>{
  const replay=await handle(request(path,init),e,{fetcher:nofetch});assert.equal(replay.status,400);
  assert.match(replay.headers.get('set-cookie'),/__Host-connection-receipt=;.*Max-Age=0/);
 });
+
+test('dedicated primary-ready entry offers only fixed identity-return route', async()=>{
+ const r=await handle(request('/primary-ready'),readyEnv(),{fetcher:nofetch});
+ assert.equal(r.status,200);const html=await r.text();
+ assert.match(html,/action="\/login-primary-ready"/);assert.match(html,/PRIMARY UPLOAD-READY/);
+ assert.doesNotMatch(html,/action="\/start"|action="\/connections\//);
+ assert.equal((await handle(request('/primary-ready?mode=custody'),readyEnv(),{fetcher:nofetch})).status,400);
+});
+test('dedicated identity flow preserves only fixed ready return without starting Geni',async()=>{
+ const e=readyEnv();const start=await handle(request('/login-primary-ready',{method:'POST',headers:{Origin:origin}}),e,{fetcher:nofetch});
+ const state=new URL(start.headers.get('location')).searchParams.get('state');
+ assert.equal(e.OAUTH_STATES.entries.get('entry').payload.return_path,'/primary-ready');
+ const callback=await handle(request('/login/callback?code=ZZCODE&state='+state,{headers:{Cookie:start.headers.get('set-cookie').split(';')[0]}}),e,{fetcher:loginFetcher([])});
+ assert.equal(callback.status,303);assert.equal(callback.headers.get('location'),origin+'/primary-ready');
+});
+test('authenticated dedicated ready page is one explicit ready form, no default storage',async()=>{
+ const r=await handle(request('/primary-ready',{headers:{Cookie:await session()}}),readyEnv(),{fetcher:nofetch});
+ assert.equal(r.status,200);const html=await r.text();assert.match(html,/action="\/start-ready"/);assert.equal((html.match(/<form /g)||[]).length,1);
+ assert.doesNotMatch(html,/action="\/start"|action="\/connections\//);assert.match(html,/Confirm PRIMARY UPLOAD-READY/);
+ const e=readyEnv();delete e.PRIMARY_ALLOW_UPLOAD_READY;
+ assert.equal((await handle(request('/primary-ready',{headers:{Cookie:await session()}}),e,{fetcher:nofetch})).status,400);
+});
+test('dedicated login rejects cross-origin and query parameters before issuing state',async()=>{
+ for(const [p,o] of [['/login-primary-ready?return=https://evil.invalid',origin],['/login-primary-ready','https://evil.invalid']]) {
+ const e=readyEnv();assert.equal((await handle(request(p,{method:'POST',headers:{Origin:o}}),e,{fetcher:nofetch})).status,400);assert.equal(e.OAUTH_STATES.entries.size,0);
+ }
+});
+test('state issuance rejects arbitrary or mixed login return destinations',async()=>{
+ for(const payload of [{verifier:'a'.repeat(64),return_path:'https://evil.invalid'},{return_path:'/primary-ready'},{verifier:'a'.repeat(64),return_path:'/primary-ready',purpose:'connect',destination:'primary'}]) {
+ const e=readyEnv();await assert.rejects(()=>e.OAUTH_STATES.one.fetch(new Request('https://state.invalid/issue',{method:'POST',body:JSON.stringify({subject:'github-login',binding:'a'.repeat(64),payload})})));
+ }
+});
