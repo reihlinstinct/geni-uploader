@@ -1,5 +1,6 @@
 """Custody preflight: custody-only credentials fail closed on upload paths, legacy strict bundles unchanged."""
 import json
+from typing import ClassVar
 
 import pytest
 
@@ -277,7 +278,7 @@ class FakeResponse:
 
 class FakeConnection:
     response = FakeResponse(200, b'{"id": "profile-99000"}')
-    requests = []
+    requests: ClassVar[list] = []
 
     def __init__(self, host, timeout=None):
         assert host == "www.geni.com"
