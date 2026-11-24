@@ -2,13 +2,13 @@
  "findings": [
   {
    "file": ".github/workflows/geni-upload.yml",
-   "line": 131,
+   "line": 132,
    "value": "000000000000000000",
    "class": "phone"
   },
   {
    "file": ".github/workflows/geni-upload.yml",
-   "line": 131,
+   "line": 132,
    "value": "profile_id: \"0000000000000000001",
    "class": "structured-id"
   },
@@ -2111,6 +2111,60 @@
    "line": 16,
    "value": "26601526",
    "class": "id8"
+  },
+  {
+   "file": "tests/test_custody_preflight.py",
+   "line": 8,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_custody_preflight.py",
+   "line": 113,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_custody_preflight.py",
+   "line": 121,
+   "value": "union-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_custody_preflight.py",
+   "line": 122,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_custody_preflight.py",
+   "line": 215,
+   "value": "profile-1188",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_custody_preflight.py",
+   "line": 242,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_custody_preflight.py",
+   "line": 260,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_custody_preflight.py",
+   "line": 270,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_custody_preflight.py",
+   "line": 277,
+   "value": "profile-99000",
+   "class": "structured-id"
   },
   {
    "file": "tests/test_description_repair.py",
