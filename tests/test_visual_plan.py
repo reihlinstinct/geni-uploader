@@ -79,7 +79,7 @@ def test_ciphertext_only_workflow_and_no_mail():
     assert 'VISUAL_PLAN_IMAGE_READY: "no"' in workflow
     assert 'default: false' in workflow.split('visual_review:', 1)[1].split('confirm:', 1)[0]
     assert 'age -r "$RECIPIENT" -o "$RUNNER_TEMP/visual-plan.age"' in workflow
-    assert 'logs/visual-plan-run${GITHUB_RUN_NUMBER}-attempt${GITHUB_RUN_ATTEMPT}.age' in workflow
+    assert 'logs/visual-plan-run${GITHUB_RUN_NUMBER}-id${GITHUB_RUN_ID}-attempt${GITHUB_RUN_ATTEMPT}.age' in workflow
     assert 'cp "$RUNNER_TEMP/plan-report/visual.json"' not in workflow
     assert 'upload-artifact' not in workflow
     assert 'smtp' not in (root / 'src/geni_uploader/presentation/visual_plan.py').read_text().lower()

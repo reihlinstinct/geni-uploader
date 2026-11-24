@@ -1,16 +1,4 @@
 name: Geni source upload (container, protected logs)
-
-# Manual-only workflow: runs the PINNED public container image against the
-# private data repository. All identifying configuration (private repo URL,
-# ref, expected commit, manifest path) lives in Actions SECRETS - never in
-# this file, never in dispatch inputs. Everything the container prints is
-# captured to a file, encrypted to a recipient public key (age / X25519),
-# and the ciphertext is committed back to the private repo. The public
-# Actions log carries fixed-format lines only (exit code, yes/no markers).
-# mode=selftest is inert: loopback-only API base, synthetic sentinel data,
-# no real token, no real endpoints - it exists to prove billing, the
-# private clone, the capture/encryption envelope, and public-log silence.
-
 on:
   workflow_dispatch:
     inputs:
@@ -29,20 +17,27 @@ on:
         description: "type YES to allow uploads in run mode"
         default: ""
         required: false
-
+  workflow_call:
+    inputs:
+      mode: {required: true, type: string}
+      visual_review: {type: boolean, default: false}
+      confirm: {type: string, default: ""}
+    secrets:
+      GENI_ACCESS_TOKEN: {required: true}
+      GENI_OAUTH_REFRESH_BUNDLE: {required: true}
+      FAMILY_TREE_PAT: {required: true}
+      PRIVATE_REPO_URL: {required: true}
+      PRIVATE_REF: {required: true}
+      PRIVATE_EXPECT_SHA: {required: true}
+      MANIFEST_PATH: {required: true}
 permissions:
   contents: none   # the built-in GITHUB_TOKEN is unused; all git goes through the scoped PAT
-
 concurrency:
   group: geni-upload
   cancel-in-progress: false
-
 jobs:
   upload:
-    # User-only manual dispatch. Agents never invoke this workflow or its token.
-    # Explicit personal account, not the automation repository owner.
-    # No cron, push, pull_request or repository_dispatch trigger is permitted.
-    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.actor == 'reihl' && github.triggering_actor == 'reihl' }}
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.actor == 'reihl' && github.triggering_actor == 'reihl' && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -53,6 +48,17 @@ jobs:
       AGE_VERSION: v1.3.2
       AGE_SHA256: cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
     steps:
+      - name: Validate mode and confirm (allowlist, applies to every entry route)
+        env:
+          MODE: ${{ inputs.mode }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -eu
+          case "$MODE" in
+            plan|run|details-plan|details-repair|selftest|whoami|contrast|guidmap|pguid|listing-shape) ;;
+            *) echo "mode rejected"; exit 1 ;;
+          esac
+          case "$CONFIRM" in ""|YES) ;; *) echo "confirm rejected"; exit 1 ;; esac
       - name: Install age (pinned release, checksum-verified)
         run: |
           set -euo pipefail
@@ -60,13 +66,11 @@ jobs:
           echo "${AGE_SHA256}  $RUNNER_TEMP/age.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/age.tgz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
-
       - name: Checkout reviewed custody preflight source
         if: ${{ inputs.mode == 'run' || inputs.mode == 'details-repair' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-
       - name: Custody preflight (storage-only credentials never upload)
         if: ${{ inputs.mode == 'run' || inputs.mode == 'details-repair' }}
         env:
@@ -75,7 +79,6 @@ jobs:
         run: |
           set +x
           PYTHONPATH=src python3 -m geni_uploader.runners.custody_preflight
-
       - name: Run the pinned container (output fully captured)
         env:
           GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
@@ -102,7 +105,6 @@ jobs:
               printf '%s' "$GENI_ACCESS_TOKEN" > "$RUNNER_TEMP/geni-token" || exit 22
             fi
             chmod 600 "$RUNNER_TEMP/gh-token" "$RUNNER_TEMP/geni-token" || exit 23
-
             DOCKER_ARGS=(--rm --tmpfs /work
               -v "$RUNNER_TEMP/gh-token:/run/gh-token:ro"
               -v "$RUNNER_TEMP/geni-token:/run/geni-token:ro"
@@ -114,7 +116,6 @@ jobs:
               DOCKER_ARGS+=(-v "$RUNNER_TEMP/plan-report:/run/plan-report"
                 -e GENI_PLAN_REPORT=/run/plan-report/report.json)
             fi
-
             if [ "$VISUAL_REVIEW" = "true" ]; then
               [ "$MODE" = "plan" ] && [ "$VISUAL_PLAN_IMAGE_READY" = "yes" ] || exit 48
               DOCKER_ARGS+=(-e GENI_VISUAL_PLAN=/run/plan-report/visual.json)
@@ -124,7 +125,6 @@ jobs:
               # API base (the loader refuses non-loopback overrides with
               # GENI_UPLOAD_E2E=1), dummy token. Connection to 127.0.0.1:9 is
               # refused by construction, so this always exercises the ERROR
-              # path; a run that exits 0 here is itself a failure signal.
               mkdir -p "$RUNNER_TEMP/selftest" || exit 24
               printf 'ZZSENTINEL fake asset bytes\n' > "$RUNNER_TEMP/selftest/asset.jpg" || exit 25
               cat > "$RUNNER_TEMP/selftest/manifest.yaml" <<'SELFTESTEOF' || exit 26
@@ -237,14 +237,14 @@ jobs:
             git fetch -q --depth 1 origin "$PRIVATE_REF" || exit 40
             git checkout -q FETCH_HEAD || exit 41
             mkdir -p logs || exit 42
-            cp "$CT" "logs/upload-log-run${GITHUB_RUN_NUMBER}-attempt${GITHUB_RUN_ATTEMPT}.age" || exit 43
+            cp "$CT" "logs/upload-log-run${GITHUB_RUN_NUMBER}-id${GITHUB_RUN_ID}-attempt${GITHUB_RUN_ATTEMPT}.age" || exit 43
             if [ -s "$RUNNER_TEMP/visual-plan.age" ]; then
               cp "$RUNNER_TEMP/visual-plan.age" \
-                "logs/visual-plan-run${GITHUB_RUN_NUMBER}-attempt${GITHUB_RUN_ATTEMPT}.age" || exit 43
+                "logs/visual-plan-run${GITHUB_RUN_NUMBER}-id${GITHUB_RUN_ID}-attempt${GITHUB_RUN_ATTEMPT}.age" || exit 43
             fi
             git add logs/ || exit 44
             git -c user.name="geni-uploader-action" -c user.email="geni-uploader-action@users.noreply.github.com" \
-              commit -qm "geni upload log (age-encrypted), run ${GITHUB_RUN_NUMBER} attempt ${GITHUB_RUN_ATTEMPT}" || exit 45
+              commit -qm "geni upload log (age-encrypted), run ${GITHUB_RUN_NUMBER} id ${GITHUB_RUN_ID} attempt ${GITHUB_RUN_ATTEMPT}" || exit 45
             # STOP on non-fast-forward: no force-push, no rebase - fail and
             # let a human/agent reconcile the private branch state.
             git push origin "HEAD:refs/heads/$PRIVATE_REF" || exit 46
