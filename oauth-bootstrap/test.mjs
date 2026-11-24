@@ -978,6 +978,16 @@ test('primary upload-ready never falls back to a legacy unattested bundle',async
  const {r,writes}=await custodyCallback(e,{id:'profile-99000',merge_pending:false},'primary',0,beginReady);assert.equal(r.status,303);const a=JSON.parse(writes[2].value).owner_attestation;
  assert.equal(a.policy_version,'pinned-primary-upload-ready-v1');assert.equal(a.merge_status,'explicit_false');assert.equal(a.upload_ready,true);assert.equal(a.credential_storage_only,false);
 });
+test('custody reconnect with readiness enabled always attests custody, never a legacy bundle',async()=>{
+ const e=readyEnv();delete e.PRIMARY_ALLOW_UNKNOWN_MERGE;
+ const {r,writes}=await custodyCallback(e,{id:'profile-99000',merge_pending:false},'primary');assert.equal(r.status,303);
+ const a=JSON.parse(writes[2].value).owner_attestation;assert.ok(a);
+ assert.equal(a.policy_version,'pinned-primary-custody-v1');assert.equal(a.merge_status,'explicit_false');assert.equal(a.upload_ready,false);assert.equal(a.credential_storage_only,true);
+});
+test('custody reconnect with readiness enabled and unknown opt-in also attests custody only',async()=>{
+ const {r,writes}=await custodyCallback(readyEnv(),{id:'profile-99000'},'primary');assert.equal(r.status,303);
+ const a=JSON.parse(writes[2].value).owner_attestation;assert.equal(a.upload_ready,false);assert.equal(a.credential_storage_only,true);assert.equal(a.merge_status,'unknown');
+});
 test('upload-ready mode requires its own server opt-in at start',async()=>{
  for(const e of [custodyEnv(),{...custodyEnv(),PRIMARY_ALLOW_UPLOAD_READY:'false'},{...readyEnv(),DISCOVERY_ONLY:'true'},{...custodyEnv(),PRIMARY_ALLOW_UPLOAD_READY:'true',PRIMARY_OWNER_NODE:undefined}]) {
   const r=await handle(request('/start-ready',{method:'POST',headers:{Origin:origin,Cookie:await session()}}),e,{fetcher:nofetch});assert.equal(r.status,400);

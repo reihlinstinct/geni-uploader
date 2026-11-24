@@ -212,7 +212,10 @@ Removing the setting mid-flight stops the callback before any write.
 Upload-capable run paths validate this attestation in the custody preflight:
 the ready policy pin is accepted only with consistent flags and a live
 read-only binding of the run's access token to the attested owner node.
-Reconnecting in the default custody mode rewrites the attestation as
-storage-only (revocation path). Deploying this opt-in requires the owner's
+Whenever this setting is enabled, a primary reconnect in the default custody
+mode always writes a custody attestation (pinned-primary-custody-v1,
+credential_storage_only:true, upload_ready:false), whether or not the
+unknown-merge opt-in is set and whatever the observed merge status. It never
+yields a legacy unattested bundle, so reconnecting always revokes readiness. Deploying this opt-in requires the owner's
 explicit approval for upload readiness; every run remains the owner's own
 dispatch.

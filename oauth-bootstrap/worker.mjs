@@ -668,7 +668,8 @@ export async function handle(
             (owner.merged_into !== undefined && owner.merged_into !== null) ||
             owner.results !== undefined) fail();
         if (saved.destination === "secondary" || readyMode ||
-            (saved.destination === "primary" && env.PRIMARY_ALLOW_UNKNOWN_MERGE === "true")) ownerAttestation = {
+            (saved.destination === "primary" &&
+              (env.PRIMARY_ALLOW_UNKNOWN_MERGE === "true" || env.PRIMARY_ALLOW_UPLOAD_READY === "true"))) ownerAttestation = {
           owner_node: expected,
           merge_status: unknownAllowed ? "unknown" : "explicit_false",
           observed_at: new Date().toISOString(),
