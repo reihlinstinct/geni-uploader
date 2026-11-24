@@ -68,21 +68,27 @@ def validate(env, get, clock):
     c = configuration(env.get('SOURCE_PACKAGE_JSON', ''), digest)
     run_id = env.get('GITHUB_RUN_ID', '')
     require(re.fullmatch(r'[1-9][0-9]{0,19}', run_id))
+    print('source-gate: current-run-metadata:start')
     current = get('actions/runs/' + run_id)
     require(current['head_sha'] == executor and current['event'] == 'workflow_dispatch'
             and current['run_attempt'] == 1 and current['actor']['login'] == 'reihlinstinct'
             and current['triggering_actor']['login'] == 'reihlinstinct'
             and current['path'] == WORKFLOW and current['head_branch'] == 'master'
             and current['display_title'] == title(mode, digest, executor, env.get('SOURCE_PLAN_RUN_ID', '')))
+    print('source-gate: current-run-metadata:pass')
+    print('source-gate: environment-protection:start')
     protection = get('environments/father-create')
     require(protection['can_admins_bypass'] is False
             and protection['deployment_branch_policy'] == {'protected_branches': False, 'custom_branch_policies': True})
     rule = next(x for x in protection['protection_rules'] if x['type'] == 'required_reviewers')
     require(rule['prevent_self_review'] is True and len(rule['reviewers']) == 1
             and rule['reviewers'][0]['reviewer']['login'] == 'reihl')
+    print('source-gate: environment-protection:pass')
+    print('source-gate: environment-branch-policy:start')
     branches = get('environments/father-create/deployment-branch-policies')
     require(branches['total_count'] == 1 and branches['branch_policies'][0]['name'] == 'master'
             and branches['branch_policies'][0]['type'] == 'branch')
+    print('source-gate: environment-branch-policy:pass')
     prior_id = env.get('SOURCE_PLAN_RUN_ID', '')
     if mode == 'plan':
         require(not prior_id)
@@ -159,19 +165,25 @@ def ready_primary_pair(env):
     The operator checks environment alias absence immediately before dispatch.
     This function establishes readiness/owner binding, not atomic pair issuance.
     """
+    print('source-gate: primary-pair-shape:start')
     token = env.get('PRIMARY_SOURCE_TOKEN', '')
     raw = env.get('PRIMARY_SOURCE_BUNDLE', '')
     require(type(token) is str and custody.TOKEN_SHAPE.fullmatch(token) is not None)
     require(type(raw) is str and 0 < len(raw) <= 65536)
     bundle = json.loads(raw)
     require(type(bundle) is dict)
+    print('source-gate: primary-pair-shape:pass')
+    print('source-gate: primary-readiness-attestation:start')
     attestation = bundle.get('owner_attestation')
     require(type(attestation) is dict
             and attestation.get('policy_version') == custody.READY_POLICY
             and attestation.get('credential_storage_only') is False
             and attestation.get('upload_ready') is True)
+    print('source-gate: primary-readiness-attestation:pass')
+    print('source-gate: primary-final-custody-owner-binding:start')
     code, _ = custody.verdict(raw, token)
     require(code == 0)
+    print('source-gate: primary-final-custody-owner-binding:pass')
     return token
 
 
@@ -198,6 +210,7 @@ def operate(env, c, mode, call, plan_only=False):
     try:
         with (temp / 'raw.log').open('wb') as log:
             argv = command(c, 'plan', temp) if plan_only else command(c, mode, temp)
+            print('source-gate: container:start')
             status = call(argv, stdout=log, stderr=subprocess.STDOUT,
                           check=False).returncode
     finally:
@@ -208,6 +221,7 @@ def operate(env, c, mode, call, plan_only=False):
                 call(['age', '-r', c['recipient'], '-o', str(temp / 'encrypted' / dest), str(source)],
                      check=True, capture_output=True)
     require(status == 0)
+    print('source-gate: container:pass')
     if plan_only:
         report = plan_report.validate(json.loads((temp / 'plan/report.json').read_text()))
         require(report['mode'] == 'plan' and report['complete'] is True

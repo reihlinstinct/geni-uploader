@@ -476,3 +476,77 @@ def test_plan_caller_predicate_exact_and_secrets_no_inherit():
         'SOURCE_PLAN_PACKAGE_JSON': '${{ secrets.SOURCE_PLAN_PACKAGE_JSON }}',
         'FAMILY_TREE_PAT': '${{ secrets.FAMILY_TREE_PAT }}'}
     assert 'environment' not in job
+
+
+@pytest.mark.parametrize('failed_path,last_stage', [
+    ('actions/runs/99002', 'current-run-metadata:start'),
+    ('environments/father-create', 'environment-protection:start'),
+    ('environments/father-create/deployment-branch-policies', 'environment-branch-policy:start'),
+])
+def test_fixed_metadata_checkpoints_stop_before_credential_access(
+        tmp_path, monkeypatch, capsys, failed_path, last_stage):
+    _, env, data = fixture()
+    env['SOURCE_TEMP'] = str(tmp_path / 'ZZ-out')
+    def get(path):
+        if path == failed_path:
+            raise RuntimeError('ZZ-private-exception-body-token')
+        return data[path]
+    monkeypatch.setattr(p, 'ready_primary_pair', lambda _: pytest.fail('credential gate reached'))
+    with pytest.raises(RuntimeError):
+        p.execute_plan(env, get, lambda: 200,
+                       lambda *_a, **_k: pytest.fail('container or encryption reached'))
+    output = capsys.readouterr().out
+    assert output.splitlines()[-1] == 'source-gate: ' + last_stage
+    assert 'ZZ-private' not in output
+    assert not (tmp_path / 'ZZ-out').exists()
+
+
+@pytest.mark.parametrize('failure,last_stage', [
+    ('shape', 'primary-pair-shape:start'),
+    ('attestation', 'primary-readiness-attestation:start'),
+    ('binding', 'primary-final-custody-owner-binding:start'),
+])
+def test_fixed_primary_checkpoints_preserve_fail_closed_boundaries(
+        tmp_path, monkeypatch, capsys, failure, last_stage):
+    _, env, data = fixture()
+    env['SOURCE_TEMP'] = str(tmp_path / 'ZZ-out')
+    if failure == 'shape':
+        env['PRIMARY_SOURCE_BUNDLE'] = 'ZZ-private-malformed'
+    elif failure == 'attestation':
+        bundle = json.loads(env['PRIMARY_SOURCE_BUNDLE'])
+        bundle['owner_attestation']['upload_ready'] = False
+        env['PRIMARY_SOURCE_BUNDLE'] = json.dumps(bundle)
+    else:
+        monkeypatch.setattr(p.custody, 'verdict', lambda *_a: (3, 'ZZ-private-verdict'))
+    with pytest.raises((p.Blocked, ValueError)):
+        p.execute_plan(env, data.__getitem__, lambda: 200,
+                       lambda *_a, **_k: pytest.fail('container or encryption reached'))
+    output = capsys.readouterr().out
+    assert output.splitlines()[-1] == 'source-gate: ' + last_stage
+    assert 'ZZ-private' not in output
+    assert 'container:start' not in output
+    assert not (tmp_path / 'ZZ-out').exists()
+
+
+def test_main_never_prints_hostile_exception_or_verdict(monkeypatch, capsys):
+    monkeypatch.setattr(p.sys, 'argv', ['ZZ-runner', '--plan-only'])
+    def fail(*_args):
+        print('source-gate: environment-protection:start')
+        raise RuntimeError('ZZ-private-exception-secret-url-body')
+    monkeypatch.setattr(p, 'execute_plan', fail)
+    assert p.main() == 1
+    assert capsys.readouterr().out.splitlines() == [
+        'source-gate: environment-protection:start',
+        'source operation stopped; inspect encrypted evidence; no retry']
+
+
+def test_checkpoint_output_is_literal_only():
+    import ast
+    tree = ast.parse(Path(p.__file__).read_text())
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)
+             and isinstance(node.func, ast.Name) and node.func.id == 'print']
+    assert calls
+    for call in calls:
+        assert len(call.args) == 1 and not call.keywords
+        assert isinstance(call.args[0], ast.Constant)
+        assert type(call.args[0].value) is str
