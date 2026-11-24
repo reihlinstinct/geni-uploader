@@ -219,3 +219,15 @@ about source identity checks that have not run. Existing checks, ordering,
 nonwriting mode and human-only upload approval are unchanged. No retry is added.
 The runner is not baked into the uploader image, so these diagnostics do not
 change the qualified image or its descriptor.
+
+
+### Readiness subgates
+
+The readiness region additionally emits literal start/pass markers for attestation
+object shape, exact policy equality, storage-only being false, and readiness being
+true. These preserve the original short-circuit order and strict type-sensitive
+comparisons. They report no actual policy string or flag value. A policy refusal
+therefore does not prove a custody-only policy; it means only that the required
+reviewed policy did not match. The final custody and live owner check still runs
+only after every readiness subgate passes. No reconnect, retry or bypass follows
+from a failed marker.

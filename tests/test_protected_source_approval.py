@@ -503,7 +503,7 @@ def test_fixed_metadata_checkpoints_stop_before_credential_access(
 
 @pytest.mark.parametrize('failure,last_stage', [
     ('shape', 'primary-pair-shape:start'),
-    ('attestation', 'primary-readiness-attestation:start'),
+    ('attestation', 'readiness-enabled:start'),
     ('binding', 'primary-final-custody-owner-binding:start'),
 ])
 def test_fixed_primary_checkpoints_preserve_fail_closed_boundaries(
@@ -550,3 +550,30 @@ def test_checkpoint_output_is_literal_only():
         assert len(call.args) == 1 and not call.keywords
         assert isinstance(call.args[0], ast.Constant)
         assert type(call.args[0].value) is str
+
+
+@pytest.mark.parametrize('change,last_stage', [
+    ('missing', 'readiness-object:start'),
+    ('policy', 'readiness-policy:start'),
+    ('storage', 'readiness-not-storage-only:start'),
+    ('enabled', 'readiness-enabled:start'),
+])
+def test_readiness_subgates_are_value_free_and_fail_closed(monkeypatch, capsys, change, last_stage):
+    _, env, _ = fixture()
+    bundle = json.loads(env['PRIMARY_SOURCE_BUNDLE'])
+    if change == 'missing':
+        del bundle['owner_attestation']
+    elif change == 'policy':
+        bundle['owner_attestation']['policy_version'] = 'ZZ-private-policy'
+    elif change == 'storage':
+        bundle['owner_attestation']['credential_storage_only'] = True
+    else:
+        bundle['owner_attestation']['upload_ready'] = 'ZZ-private-flag'
+    env['PRIMARY_SOURCE_BUNDLE'] = json.dumps(bundle)
+    monkeypatch.setattr(p.custody, 'verdict', lambda *_a: pytest.fail('owner binding reached'))
+    with pytest.raises(p.Blocked):
+        p.ready_primary_pair(env)
+    output = capsys.readouterr().out
+    assert output.splitlines()[-1] == 'source-gate: ' + last_stage
+    assert 'ZZ-private' not in output
+    assert 'primary-readiness-attestation:pass' not in output
