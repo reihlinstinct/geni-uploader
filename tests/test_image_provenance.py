@@ -310,7 +310,7 @@ def test_workflow_without_docker_run_fails(repo):
 # --- the real repository -----------------------------------------------------
 
 def test_real_dockerfile_and_workflow_routing_are_consistent():
-    """Routing half of the check on the shipped files; no descriptor exists yet."""
+    """Routing half of the check on the shipped files."""
     copies, entry = ip.dockerfile_layout((ROOT / "Dockerfile").read_text())
     assert copies[entry] == "entrypoint.sh"
     workflow = (ROOT / ip.WORKFLOW).read_text()
@@ -321,3 +321,10 @@ def test_real_dockerfile_and_workflow_routing_are_consistent():
     assert sum(x.count("--entrypoint") for x in lines) == sum(t.count("--entrypoint") for t in runs)
     for src in copies.values():
         assert (ROOT / src).is_file()
+
+
+def test_shipped_release_descriptor_matches_pinned_image_and_baked_sources():
+    """Strict offline provenance for the qualified immutable release (#872)."""
+    notes = ip.check(ROOT, ROOT / "docs/image-release.json")
+    assert notes
+    assert not any("NOT verified" in note for note in notes)
