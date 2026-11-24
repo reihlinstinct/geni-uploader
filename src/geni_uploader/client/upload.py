@@ -253,6 +253,17 @@ def _update_rate(headers):
         pass  # malformed headers: keep the conservative defaults
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward authentication or replay writes through a redirect."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def transport_open(req, data=None, timeout=60):
+    return urllib.request.build_opener(NoRedirect).open(req, data=data, timeout=timeout)
+
+
 def execute(method, kind, url, token=None, data=None):
     """Single allowlisted call. GET: retries with backoff.
     POST: no blind retry — uncertain outcomes raise UncertainWrite."""
@@ -269,7 +280,7 @@ def execute(method, kind, url, token=None, data=None):
     for attempt in range(attempts):
         _pace()
         try:
-            with urllib.request.urlopen(req, data=body, timeout=60) as r:
+            with transport_open(req, data=body, timeout=60) as r:
                 _update_rate(getattr(r, "headers", None))
                 try:
                     return json.loads(r.read().decode())
