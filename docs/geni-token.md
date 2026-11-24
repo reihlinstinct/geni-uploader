@@ -121,3 +121,18 @@ and lifetime - never the token itself.
   The uploader never logs tokens, but shell history and screenshots are
   your responsibility: the steps above are designed so the token is typed
   nowhere visible.
+
+## Custody bundles (GENI_OAUTH_REFRESH_BUNDLE)
+
+The hosted oauth-bootstrap worker stores a primary or secondary connection as
+two Actions secrets: the access token and a JSON refresh bundle in
+`GENI_OAUTH_REFRESH_BUNDLE` (secondary uses its own distinct slot names). A
+bundle written under a custody opt-in carries a permanent `owner_attestation`
+(`merge_status`, `policy_version`, `credential_storage_only: true`,
+`upload_ready: false`): the credential is stored for custody only and uploads
+stay blocked. Upload-capable workflow run paths (source upload and protected
+source approval, run modes) execute `geni_uploader.runners.custody_preflight`
+before the token is used; it fails closed on any custody-only attestation, on
+a malformed or partial bundle, and leaves legacy strict bundles without an
+attestation unchanged. Never print or commit bundle contents; the bundle
+contains a refresh token and is a password equivalent.

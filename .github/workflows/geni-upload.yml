@@ -61,6 +61,20 @@ jobs:
           tar -xzf "$RUNNER_TEMP/age.tgz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
 
+      - name: Checkout reviewed custody preflight source
+        if: ${{ inputs.mode == 'run' || inputs.mode == 'details-repair' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Custody preflight (storage-only credentials never upload)
+        if: ${{ inputs.mode == 'run' || inputs.mode == 'details-repair' }}
+        env:
+          GENI_OAUTH_REFRESH_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
+        run: |
+          set +x
+          PYTHONPATH=src python3 -m geni_uploader.runners.custody_preflight
+
       - name: Run the pinned container (output fully captured)
         env:
           GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}

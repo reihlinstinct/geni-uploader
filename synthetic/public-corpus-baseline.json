@@ -2,13 +2,13 @@
  "findings": [
   {
    "file": ".github/workflows/geni-upload.yml",
-   "line": 117,
+   "line": 131,
    "value": "000000000000000000",
    "class": "phone"
   },
   {
    "file": ".github/workflows/geni-upload.yml",
-   "line": 117,
+   "line": 131,
    "value": "profile_id: \"0000000000000000001",
    "class": "structured-id"
   },
@@ -788,49 +788,85 @@
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 943,
-   "value": "profile-99123",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 943,
-   "value": "profile-99555",
+   "line": 944,
+   "value": "profile-99000",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
    "line": 947,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 950,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 952,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 952,
+   "value": "profile-99555",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 956,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 958,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 948,
-   "value": "profile-99000",
+   "line": 958,
+   "value": "profile-99555",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
-   "line": 948,
-   "value": "profile-99124",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 951,
-   "value": "profile-99000",
-   "class": "structured-id"
-  },
-  {
-   "file": "oauth-bootstrap/test.mjs",
-   "line": 954,
+   "line": 962,
    "value": "profile-99123",
    "class": "structured-id"
   },
   {
    "file": "oauth-bootstrap/test.mjs",
    "line": 963,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 964,
+   "value": "profile-99124",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 967,
+   "value": "profile-99000",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 970,
+   "value": "profile-99123",
+   "class": "structured-id"
+  },
+  {
+   "file": "oauth-bootstrap/test.mjs",
+   "line": 979,
    "value": "profile-99123",
    "class": "structured-id"
   },

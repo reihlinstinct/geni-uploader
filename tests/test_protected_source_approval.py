@@ -147,7 +147,9 @@ def test_main_never_prints_external_exception(monkeypatch, capsys):
 
 def test_workflow_gate_and_original_route_unchanged():
     root = Path(__file__).resolve().parents[1]
-    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == '7759137b504cfbf20fd8e868cbb612ffae4a510a57cd47bf32142eebc16592bf'
+    # 2026-11-24 (#846): hash bumped for the added custody-preflight checkout+step
+    # ahead of the container step; gate expression, container image pin and routes unchanged.
+    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == '1dcbdca3433937c6a47da8a01f5c9d4e22a222dc3e84ac2910844d06a900c678'
     s = (root / p.WORKFLOW).read_text()
     for gate in ['environment: father-create', 'github.sha == inputs.executor_sha',
                  'github.run_attempt == 1', 'github.actor == \'reihlinstinct\'',
@@ -156,6 +158,17 @@ def test_workflow_gate_and_original_route_unchanged():
                  'persist-credentials: false', 'retention-days: 1', 'if: always()']:
         assert gate in s
     assert 'workflow_dispatch:' in s and 'schedule:' not in s and 'pull_request:' not in s
+    # Custody preflight must gate the run path in this workflow...
+    assert 'geni_uploader.runners.custody_preflight' in s
+    assert 'GENI_OAUTH_REFRESH_BUNDLE' in s
+    preflight_pos = s.index('custody_preflight')
+    operation_pos = s.index('Exact reviewed protected source operation')
+    assert preflight_pos < operation_pos
+    # ...and ahead of the pinned container in geni-upload.yml.
+    g = (root / '.github/workflows/geni-upload.yml').read_text()
+    assert 'geni_uploader.runners.custody_preflight' in g
+    assert g.index('custody_preflight') < g.index('Run the pinned container')
+    assert "inputs.mode == 'run' || inputs.mode == 'details-repair'" in g
 
 
 @pytest.mark.parametrize('state', ['queued', 'in_progress', 'completed', 'waiting'])

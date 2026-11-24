@@ -183,8 +183,9 @@ refresh/recovery. A future consumer/refresh implementation must preserve the
 attestation and re-check identity before use.
 
 This opt-in exists because the owner's own profile omits the blank
-`merge_pending` field (observed 2026-10-28 via discovery on profile-78280524),
-and the strict primary check then stops at stage `geni-owner` as designed.
+`merge_pending` field (observed 2026-10-28 via identity discovery on the
+pinned primary owner), and the strict primary check then stops at stage
+`geni-owner` as designed.
 The vendor documents that blank fields may be omitted but does NOT define a
 missing Boolean as false, so the unknown status is preserved permanently rather
 than assumed. Deploying this opt-in requires the owner's explicit approval for
