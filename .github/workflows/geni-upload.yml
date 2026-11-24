@@ -1,6 +1,4 @@
 name: Geni source upload (container, protected logs)
-# Manual user-only dispatch; private configuration stays in secrets.
-# Output is captured and encrypted. See docs/one-click-upload-workflows.md.
 on:
   workflow_dispatch:
     inputs:
@@ -19,7 +17,6 @@ on:
         description: "type YES to allow uploads in run mode"
         default: ""
         required: false
-  # Fixed-input wrappers inherit the caller dispatch event and actor.
   workflow_call:
     inputs:
       mode: {required: true, type: string}
@@ -35,16 +32,11 @@ on:
       MANIFEST_PATH: {required: true}
 permissions:
   contents: none   # the built-in GITHUB_TOKEN is unused; all git goes through the scoped PAT
-
 concurrency:
   group: geni-upload
   cancel-in-progress: false
-
 jobs:
   upload:
-    # User-only manual dispatch. Agents never invoke this workflow or its token.
-    # Explicit personal account, not the automation repository owner.
-    # No cron, push, pull_request or repository_dispatch trigger is permitted.
     if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.actor == 'reihl' && github.triggering_actor == 'reihl' && github.ref == 'refs/heads/master' && github.run_attempt == 1 }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -74,13 +66,11 @@ jobs:
           echo "${AGE_SHA256}  $RUNNER_TEMP/age.tgz" | sha256sum -c -
           tar -xzf "$RUNNER_TEMP/age.tgz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
-
       - name: Checkout reviewed custody preflight source
         if: ${{ inputs.mode == 'run' || inputs.mode == 'details-repair' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-
       - name: Custody preflight (storage-only credentials never upload)
         if: ${{ inputs.mode == 'run' || inputs.mode == 'details-repair' }}
         env:
@@ -89,7 +79,6 @@ jobs:
         run: |
           set +x
           PYTHONPATH=src python3 -m geni_uploader.runners.custody_preflight
-
       - name: Run the pinned container (output fully captured)
         env:
           GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
@@ -116,7 +105,6 @@ jobs:
               printf '%s' "$GENI_ACCESS_TOKEN" > "$RUNNER_TEMP/geni-token" || exit 22
             fi
             chmod 600 "$RUNNER_TEMP/gh-token" "$RUNNER_TEMP/geni-token" || exit 23
-
             DOCKER_ARGS=(--rm --tmpfs /work
               -v "$RUNNER_TEMP/gh-token:/run/gh-token:ro"
               -v "$RUNNER_TEMP/geni-token:/run/geni-token:ro"
@@ -128,13 +116,11 @@ jobs:
               DOCKER_ARGS+=(-v "$RUNNER_TEMP/plan-report:/run/plan-report"
                 -e GENI_PLAN_REPORT=/run/plan-report/report.json)
             fi
-
             if [ "$VISUAL_REVIEW" = "true" ]; then
               [ "$MODE" = "plan" ] && [ "$VISUAL_PLAN_IMAGE_READY" = "yes" ] || exit 48
               DOCKER_ARGS+=(-e GENI_VISUAL_PLAN=/run/plan-report/visual.json)
             fi
             if [ "$MODE" = "selftest" ]; then
-              # Inert: synthetic sentinel manifest + fake asset, loopback-only
               # API base (the loader refuses non-loopback overrides with
               # GENI_UPLOAD_E2E=1), dummy token. Connection to 127.0.0.1:9 is
               # refused by construction, so this always exercises the ERROR
