@@ -136,6 +136,9 @@ ENV_DOCS = {
     'HOUSEHOLD_CREATE_EXECUTOR_SHA': ['docs/geni-protected-household-create.md'],
     'HOUSEHOLD_CREATE_OUTPUT_DIR': ['docs/geni-protected-household-create.md'],
     'HOUSEHOLD_CREATE_TREE_PAT': ['docs/geni-protected-household-create.md'],
+    **{name: ['docs/primary-household-read.md'] for name in (
+        'PRIMARY_READ_CONFIG_JSON', 'PRIMARY_READ_CONFIG_SHA256', 'PRIMARY_READ_EXECUTOR_SHA',
+        'PRIMARY_READ_CONFIRM', 'PRIMARY_READ_OUTPUT_DIR')},
     'HOUSEHOLD_CONFIG_JSON': ['docs/parent-household-read.md'],
     'HOUSEHOLD_CONFIG_SHA256': ['docs/parent-household-read.md'],
     'HOUSEHOLD_CONFIRM': ['docs/parent-household-read.md'],

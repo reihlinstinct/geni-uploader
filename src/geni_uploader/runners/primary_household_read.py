@@ -46,7 +46,9 @@ def envelope(env, get):
             and r['head_branch'] == 'master' and r['event'] == 'workflow_dispatch'
             and r['actor']['login'] == r['triggering_actor']['login'] == 'reihlinstinct')
     p = get('environments/father-create')
-    require(p['can_admins_bypass'] is False and len(p['protection_rules']) == 2
+    require(p['can_admins_bypass'] is False
+            and p['deployment_branch_policy'] == {'protected_branches': False, 'custom_branch_policies': True}
+            and len(p['protection_rules']) == 2
             and {x['type'] for x in p['protection_rules']} == {'required_reviewers', 'branch_policy'})
     reviewer = next(x for x in p['protection_rules'] if x['type'] == 'required_reviewers')
     require(reviewer['prevent_self_review'] is True and len(reviewer['reviewers']) == 1

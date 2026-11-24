@@ -47,3 +47,10 @@ This captures one visible family graph and canonical nodes for later exact
 reconciliation, not complete subtree/dedupe. The four-read client is closed and
 retains encrypted responses before validation; invalid resolution stops before
 family access. This route requires the same protected separate read approval.
+
+Environment inputs: PRIMARY_READ_CONFIG_JSON is the private config JSON supplied
+from PRIMARY_HOUSEHOLD_READ_JSON. PRIMARY_READ_CONFIG_SHA256 is its exact raw-byte
+SHA256. PRIMARY_READ_EXECUTOR_SHA is the reviewed executor matching GITHUB_SHA.
+PRIMARY_READ_CONFIRM is the explicit read confirmation. PRIMARY_READ_OUTPUT_DIR
+is a new absolute local output directory. These are fixed workflow bindings,
+not caller-selected credential destinations.

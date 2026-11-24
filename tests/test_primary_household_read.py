@@ -41,7 +41,9 @@ def github(path):
                     'event': 'workflow_dispatch', 'actor': {'login': 'reihlinstinct'},
                     'triggering_actor': {'login': 'reihlinstinct'}}
     if path == 'environments/father-create':
-        return {'can_admins_bypass': False, 'protection_rules': [{'type': 'branch_policy'},
+        return {'can_admins_bypass': False,
+                'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True},
+                'protection_rules': [{'type': 'branch_policy'},
             {'type': 'required_reviewers', 'prevent_self_review': True,
                  'reviewers': [{'reviewer': {'login': 'reihl'}}]}]}
     assert path == 'environments/father-create/deployment-branch-policies'
@@ -117,6 +119,9 @@ def test_wrong_envelope_no_vendor(tmp_path, key, value):
     ('actions/runs/990001', lambda x: x.update(path='wrong.yml')),
     ('actions/runs/990001', lambda x: x.update(head_sha='b' * 40)),
     ('environments/father-create', lambda x: x.update(can_admins_bypass=True)),
+    ('environments/father-create', lambda x: x.update(deployment_branch_policy=None)),
+    ('environments/father-create', lambda x: x.update(deployment_branch_policy={
+        'protected_branches': True, 'custom_branch_policies': False})),
     ('environments/father-create', lambda x: x['protection_rules'][1].update(prevent_self_review=False)),
     ('environments/father-create/deployment-branch-policies', lambda x: x.update(total_count=2)),
 ])
