@@ -137,8 +137,8 @@ def observe_guid(c, client, save, clock):
     return report
 
 
-def execute(env, get, *, clock=time.time, factory=None, seal=household.encrypt):
-    envelope(env, get)
+def execute(env, get, *, clock=time.time, factory=None, seal=household.encrypt, envelope_check=None):
+    (envelope_check or envelope)(env, get)
     raw = env.get('PRIMARY_READ_CONFIG_JSON', '').encode()
     require(env.get('PRIMARY_READ_CONFIG_SHA256') == sha(raw))
     c = configuration(raw)
