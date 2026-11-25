@@ -38,6 +38,10 @@ ENTRY_POINTS = {
 
 # Environment variable -> designated docs that must mention it.
 ENV_DOCS = {
+    **{key: ['docs/primary-union-child-create.md'] for key in (
+        'PRIMARY_UNION_EXISTING_CONFIRM', 'PRIMARY_UNION_CONFIG_JSON',
+        'PRIMARY_UNION_CONFIG_SHA256', 'PRIMARY_UNION_CONFIRM', 'PRIMARY_UNION_DEBUG',
+        'PRIMARY_UNION_EXECUTOR_SHA', 'PRIMARY_UNION_OUTPUT_DIR', 'PRIMARY_UNION_TREE_PAT')},
     **{key: ['docs/primary-household-create.md'] for key in (
         'PRIMARY_CREATE_EXISTING_CONFIRM', 'PRIMARY_CREATE_CONFIG_JSON', 'PRIMARY_CREATE_CONFIG_SHA256', 'PRIMARY_CREATE_CONFIRM',
         'PRIMARY_CREATE_DEBUG', 'PRIMARY_CREATE_EXECUTOR_SHA', 'PRIMARY_CREATE_OUTPUT_DIR',
