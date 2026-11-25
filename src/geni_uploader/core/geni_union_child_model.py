@@ -7,7 +7,7 @@ shared = shared_model.shared
 union_check = shared_model.union_check
 
 
-def plan(value):
+def plan(value, *, allow_birth=False):
     require(type(value) is dict)
     flag = value.get('accept_first_child_omission', False)
     require(type(flag) is bool)
@@ -15,7 +15,7 @@ def plan(value):
     require(type(count) is int and count > 0)
     base = {key: leaf for key, leaf in value.items()
             if key not in ('accept_first_child_omission', 'declared_children')}
-    c = shared_model.plan(base, allow_hebrew_only=True, max_entries=count)
+    c = shared_model.plan(base, allow_hebrew_only=True, max_entries=count, allow_birth=allow_birth)
     require(c['mode'] == 'child' and len(c['entries']) == count
             and c['accept_omitted_union_fields'] is False)
     if flag:
@@ -28,20 +28,20 @@ def plan(value):
     return c
 
 
-def execute(value, io, store, save, clock):
+def execute(value, io, store, save, clock, *, allow_birth=False):
     # Shared marker deliberately unchanged: expiry, union or executor changes do
     # not reopen a consumed named operation from another household workflow.
-    c = plan(value)
+    c = plan(value, allow_birth=allow_birth)
     flag = c.pop('accept_first_child_omission', False)
     count = c.pop('declared_children', 1)
     return shared_model.execute(c, io, store, save, clock, allow_hebrew_only=True,
-                                accept_first_child_omission=flag, max_entries=count)
+                                accept_first_child_omission=flag, max_entries=count, allow_birth=allow_birth)
 
 
-def vendor_payload(value):
-    return shared_model.vendor_payload(value, allow_hebrew_only=True)
+def vendor_payload(value, *, allow_birth=False):
+    return shared_model.vendor_payload(value, allow_hebrew_only=True, allow_birth=allow_birth)
 
 
-def profile_check(actual, expected, target, allow_unknown, *, created=False):
+def profile_check(actual, expected, target, allow_unknown, *, created=False, allow_birth=False):
     return shared_model.profile_check(actual, expected, target, allow_unknown,
-                                     created=created, allow_hebrew_only=True)
+                                     created=created, allow_hebrew_only=True, allow_birth=allow_birth)
