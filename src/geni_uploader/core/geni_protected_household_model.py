@@ -1,5 +1,6 @@
 """Bounded household create model. Injected effects only, no credentials or transport."""
 import copy
+import datetime
 import re
 
 import geni_uploader.runners.bounded_parent_addition as shared
@@ -7,11 +8,21 @@ from geni_uploader.core.people import exact, require, text
 from geni_uploader.runners.one_time_parent_pilot import merge_clear
 
 
-def new_payload(value, *, allow_hebrew_only=False):
+def new_payload(value, *, allow_hebrew_only=False, allow_birth=False):
     require(type(value) is dict)
     base_locale = 'he' if allow_hebrew_only and set(value.get('names', {})) == {'he'} else 'en'
     exact(value, ('names', *value.get('names', {}).get(base_locale, {}), 'is_alive', 'public',
-                  'about_me', *(('gender',) if 'gender' in value else ())))
+                  'about_me', *(('gender',) if 'gender' in value else ()),
+                  *(('birth',) if allow_birth and 'birth' in value else ())))
+    if 'birth' in value:
+        exact(value['birth'], ('date',))
+        date = value['birth']['date']
+        exact(date, ('year', 'month', 'day'))
+        require(all(type(date[k]) is int for k in date))
+        try:
+            datetime.date(date['year'], date['month'], date['day'])
+        except (ValueError, OverflowError):
+            require(False)
     names = value['names']
     require(type(names) is dict and (set(names) == {'en', 'he'}
             or allow_hebrew_only and set(names) == {'he'}))
@@ -30,8 +41,8 @@ def new_payload(value, *, allow_hebrew_only=False):
     return copy.deepcopy(value)
 
 
-def vendor_payload(value, *, allow_hebrew_only=False):
-    body = new_payload(value, allow_hebrew_only=allow_hebrew_only)
+def vendor_payload(value, *, allow_hebrew_only=False, allow_birth=False):
+    body = new_payload(value, allow_hebrew_only=allow_hebrew_only, allow_birth=allow_birth)
     body['names'] = {('en-US' if locale == 'en' else locale): fields
                      for locale, fields in body['names'].items()}
     return body
@@ -64,7 +75,7 @@ def graph_spec(value):
     return copy.deepcopy(value)
 
 
-def plan(value, *, allow_hebrew_only=False, max_entries=4):
+def plan(value, *, allow_hebrew_only=False, max_entries=4, allow_birth=False):
     exact(value, ('schema', 'mode', 'owner', 'expect_name', 'anchor', 'profiles', 'family',
                   'target_union', 'external_edges', 'entries', 'expires_at', 'allow_unknown_merge',
                   'accept_hidden_duplicate_risk', 'accept_private_create_risk',
@@ -112,7 +123,7 @@ def plan(value, *, allow_hebrew_only=False, max_entries=4):
         require(type(entry['key']) is str and re.fullmatch(r'[a-z][a-z0-9-]{1,48}', entry['key'])
                 and entry['key'] not in keys)
         keys.add(entry['key'])
-        body = new_payload(entry['payload'], allow_hebrew_only=allow_hebrew_only)
+        body = new_payload(entry['payload'], allow_hebrew_only=allow_hebrew_only, allow_birth=allow_birth)
         name = shared.canonical(body['names'])
         require(name not in names)
         names.add(name)
@@ -126,11 +137,19 @@ def marker(c, entry):
         'key': entry['key'], 'payload': entry['payload']})
 
 
-def profile_check(actual, expected, target, allow_unknown, *, created=False, allow_hebrew_only=False):
+def profile_check(actual, expected, target, allow_unknown, *, created=False, allow_hebrew_only=False, allow_birth=False):
     require(type(actual) is dict and actual.get('id') == target and 'error' not in actual)
     merge_clear(actual, allow_unknown)
-    for key, leaf in (vendor_payload(expected, allow_hebrew_only=allow_hebrew_only) if created else existing_payload(expected)).items():
-        require(actual.get(key) == leaf)
+    for key, leaf in (vendor_payload(expected, allow_hebrew_only=allow_hebrew_only, allow_birth=allow_birth) if created else existing_payload(expected)).items():
+        if key == 'birth' and created:
+            event = actual.get('birth')
+            require(type(event) is dict and type(event.get('date')) is dict)
+            date = event['date']
+            require(all(type(date.get(k)) is int and date[k] == v for k, v in leaf['date'].items()))
+            require(date.get('circa', False) is False and date.get('range', '') == ''
+                    and not any(k in date for k in ('end_day', 'end_month', 'end_year', 'end_circa')))
+        else:
+            require(actual.get(key) == leaf)
     if created:
         require(actual.get('claimed') is False)
 
@@ -161,8 +180,8 @@ def union_check(actual, target, members, accept_omitted):
 
 
 def execute(value, io, store, save, clock, *, allow_hebrew_only=False,
-            accept_first_child_omission=False, max_entries=4):
-    c = plan(value, allow_hebrew_only=allow_hebrew_only, max_entries=max_entries)
+            accept_first_child_omission=False, max_entries=4, allow_birth=False):
+    c = plan(value, allow_hebrew_only=allow_hebrew_only, max_entries=max_entries, allow_birth=allow_birth)
     graph = copy.deepcopy(c['family'])
     target = c['target_union']
     known = set(c['profiles'])
@@ -218,7 +237,7 @@ def execute(value, io, store, save, clock, *, allow_hebrew_only=False,
             now(); r['stage'] = 'consume'
             store.consume(item['marker'])
             now(); r['stage'], item['phase'] = 'send', 'UNCERTAIN'
-            actual = io.add(c['anchor'], c['mode'], vendor_payload(entry['payload'], allow_hebrew_only=allow_hebrew_only))
+            actual = io.add(c['anchor'], c['mode'], vendor_payload(entry['payload'], allow_hebrew_only=allow_hebrew_only, allow_birth=allow_birth))
             item['create_response'] = actual
             require(type(actual) is dict and 'error' not in actual)
             created = actual.get('id')
@@ -228,7 +247,7 @@ def execute(value, io, store, save, clock, *, allow_hebrew_only=False,
             now(); r['stage'] = 'ack'
             store.receipt(item['marker'], 'ack', save(copy.deepcopy(r)))
             profile_check(read('profile', created), entry['payload'], created,
-                          c['allow_unknown_merge'], created=True, allow_hebrew_only=allow_hebrew_only)
+                          c['allow_unknown_merge'], created=True, allow_hebrew_only=allow_hebrew_only, allow_birth=allow_birth)
             family = read('family', c['anchor'])
             if c['mode'] == 'partner':
                 require(type(family) is dict and type(family.get('nodes')) is dict

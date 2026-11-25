@@ -66,3 +66,39 @@ Before activation: independent exact-head review and green hosted checks, exact
 new private source/config preview and effect authority, current owner and family
 reads, prior-effect reconciliation, separately verified environment protection and
 short-lived writer cleanup plan. Live execution is a separate protected approval.
+
+
+## Exact birth dates (issue #897)
+
+The primary consumer alone opts into optional `birth: {date: {year, month, day}}`.
+All three values must be integers, not booleans or numeric strings, and form a
+real Gregorian calendar date. Approximate, partial and ranged input, locations,
+arbitrary event fields and every other event type remain rejected. The legacy
+household and secondary union entrypoints retain their date-rejecting defaults.
+No existing profile update route is added.
+
+Preserve the original calendar date and source attribution in the reviewed
+bilingual description and private package provenance. A conversion is a derived
+value, not independent verification of the family report. Resolve calendar,
+year and evening rules before building the exact package. Do not replace a
+source date with the date a calendar reminder happens to fall on.
+
+The primary scoped GET field set requests birth explicitly. The isolated POST
+edge encodes the already validated date digits as bracketed form strings, using
+the unchanged shared encoder. Readback requires matching integer year/month/day,
+no approximation or range, and no end-date qualifiers. Display-only event name
+and formatted date do not require textual equality. Missing, changed or
+ambiguous birth readback stops before another send; no date repair or retry is
+attempted. Raw ACK encryption, exact union/family proofs and the pending latch
+are unchanged. Synthetic tests prove the admitted wire shape and stop behavior;
+they are not evidence of live API acceptance.
+
+Adding dates or provenance changes payload hashes. Reconcile old and revised
+consume/receipt markers and live existing people before every revised plan.
+Changed payloads never authorize recreating an existing person. Date-inclusive
+packages need their own exact preview approval and new protected executor pin.
+
+Official event/date references:
+- https://www.geni.com/platform/developer/help/api?path=event
+- https://www.geni.com/platform/developer/help/api?path=date
+- https://www.geni.com/platform/developer/help/api?path=union/add-child
