@@ -1,0 +1,9 @@
+# Primary GET-only checks
+
+This isolated workflow implements the user's November24 instruction that nonwriting checks run end-to-end without repeated deployment approval. It does not weaken the existing shared protected read environment or any write workflow. No activation or environment provisioning is included.
+
+Environment `primary-readonly-checks` has only master branch deployment policy, no tags, no required reviewers and no admin bypass. Install only the bounded read config in `PRIMARY_READONLY_CHECKS_JSON`. Do not install a writer, create config or alternate Geni credential. The workflow references the existing repository primary token and finalized custody bundle, never a secondary account.
+
+The shared primary reader retains exact config hash, at most one hour expiry, finalized custody attestation with unchanged unknown merge state, two owner identity reads before targets, fixed GET sequences (six reads for schema1, at most50 for schema2, four for schema3), pacing and encrypted evidence. No POST, refresh, retry, upload or profile mutation route is admitted. Full visibility remains unproved. The new envelope pins first dispatch attempt, actor and triggering actor, master SHA and its own workflow/environment; existing protected read admission remains default and unchanged.
+
+Before provisioning or first use: exact independent review, green CI, normal signed merge and actual master verification. Prepare a fresh bounded config, verify environment isolation and no competing primary credential operation, dispatch once, inspect encrypted actual evidence and remove temporary config after all reads are idle. Any credential renewal is a separate owner-authorized operation. A successful check never authorizes a write; each write retains separate exact package and human deployment approval.
