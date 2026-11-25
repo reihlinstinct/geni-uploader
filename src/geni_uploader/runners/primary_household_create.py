@@ -6,26 +6,35 @@ import time
 import urllib.request
 from pathlib import Path
 
+from geni_uploader.core import primary_partner_birth_model as core
 from geni_uploader.core.people import require
 from geni_uploader.runners import custody_preflight as custody
 from geni_uploader.runners import primary_household_read as reader
 from geni_uploader.runners import protected_source_approval as gate
 from geni_uploader.runners.geni_protected_household_create import (
+    FIELDS,
     HTTPS,
     IO,
     PrivateGit,
-    ScopedVendor,
     Store,
     canonical,
-    core,
     decode,
     encrypt,
     setup_failure,
     sha,
 )
 from geni_uploader.runners.geni_protected_household_create import (
+    ScopedVendor as BaseScopedVendor,
+)
+from geni_uploader.runners.geni_protected_household_create import (
     config as base_config,
 )
+
+
+def ScopedVendor(token, value):
+    fields = FIELDS + (',birth' if any('birth' in e['payload'] for e in value['entries']) else '')
+    return BaseScopedVendor(token, value, model=core, fields=fields)
+
 
 WORKFLOW = '.github/workflows/primary-household-create.yml'
 CONFIRM = 'CREATE_APPROVED_PRIMARY_HOUSEHOLD'

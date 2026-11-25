@@ -29,7 +29,9 @@ transport and post-create proofs remain in use. New private names distinguish
 the create config from read configs. Private evidence writer access is required.
 
 An exact plan permits one new partner in a new union or1-4children at an exact
-two-parent union. No merge, existing-profile/fact edit, dates, photos, email or
+two-parent union. Only the primary partner mode may carry an optional exact birth date.
+Child dates remain rejected here; the separate exact-union child consumer owns that opt-in.
+No merge, existing-profile/fact edit, photos, email or
 invitation is added. Bilingual payload, living/private status, complete visible
 anchor graph, boundary edges and each risk acceptance must be part of the exact
 reviewed package. Full visibility is never asserted. Partial or uncertain sends
@@ -90,3 +92,25 @@ Live owner checks, unknown-merge and hidden-duplicate risk decisions, graph and
 boundary-edge checks, consumption markers, no-retry receipts and post-create
 proofs remain unchanged. The code does not independently prove provider write
 scope, does not refresh and does not fall back to another credential.
+
+## Optional exact partner birth date
+
+A primary partner entry may include `birth: {date: {year: 2004, month: 2, day: 29}}`
+with exactly three integer calendar fields. Partial dates, booleans, strings,
+impossible dates, approximate/ranged dates, locations and extra birth fields
+are refused. Existing undated payloads and their consumption markers stay
+unchanged. The legacy secondary household consumer remains date-rejecting.
+
+The primary adapter requests birth in profile readback only for a dated plan.
+The existing form encoder sends bracketed birth date fields with string values;
+the private approved payload and plan hash still bind integers. Raw decoded ACK
+is saved into encrypted evidence before interpreting its ID. Verification needs
+an exact integer readback with no circa, range or end-date semantics, plus the
+same privacy, claimed-state, reciprocal edge and new-union proofs as before.
+A mismatched or missing birth leaves the consumed operation held, never retried.
+
+This code is not an approval of a person's name, date, private package or create.
+The source date and any calendar conversion belong in the exact package preview.
+All existing custody, actor, executor, expiry, environment and human approval
+gates remain mandatory. No workflow, protected environment or secret changes
+are needed or authorized by this support.
