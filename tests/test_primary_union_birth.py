@@ -41,7 +41,8 @@ def test_legacy_remains_rejecting_and_no_date_markers_identical():
     assert m.shared_model.marker(c, c['entries'][0]) == legacy.shared_model.marker(c, c['entries'][0])
 
 
-def test_actual_primary_wrapper_full_source_birth_wire_and_semantic_proofs(tmp_path, monkeypatch):
+@pytest.mark.parametrize("bad_birth", [False, True])
+def test_actual_primary_wrapper_full_source_birth_wire_and_semantic_proofs(tmp_path, monkeypatch, bad_birth):
     c = plan(); e = fixture.environment(c, tmp_path)
     _, sealed, _, _ = fixture.prepare(monkeypatch, c)
     calls = []; model = ModelIO(c); original_profile = model.get_profile
@@ -49,6 +50,7 @@ def test_actual_primary_wrapper_full_source_birth_wire_and_semantic_proofs(tmp_p
         result = original_profile(node)
         if 'birth' in result:
             date = result['birth']['date']
+            if bad_birth: date['day'] = 28
             result['birth'] = {'name': 'ZZ Birth', 'date': dict(date, formatted_date='ZZ display', circa=False)}
         return result
     model.get_profile = profile
@@ -70,9 +72,9 @@ def test_actual_primary_wrapper_full_source_birth_wire_and_semantic_proofs(tmp_p
         return model.get_profile(node)
     v.request = request
     monkeypatch.setattr(primary, 'ScopedVendor', lambda *_: v)
-    assert primary.execute(e, fixture.github, clock=lambda: 200)
-    assert len(model.posts) == 2 and not v.pending
-    assert json.loads(sealed[-1])['phase'] == 'VERIFIED'
+    assert primary.execute(e, fixture.github, clock=lambda: 200) is (not bad_birth)
+    assert len(model.posts) == (1 if bad_birth else 2) and v.pending is bad_birth
+    assert json.loads(sealed[-1])['phase'] == ('STOPPED' if bad_birth else 'VERIFIED')
 
 
 @pytest.mark.parametrize('mutate', [lambda d: d.pop('day'), lambda d: d.update(day=28),
