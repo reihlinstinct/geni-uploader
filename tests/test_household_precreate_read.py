@@ -407,8 +407,8 @@ def test_explicit_family_focuses_keep_all_pinned_profile_and_union_reads():
     assert report['full_children_visibility'] == 'UNPROVED'
 
 
-@pytest.mark.parametrize('focuses', [None, [], {}, 'profile-201', [True], [123],
-    ['profile-990001', 'profile-990001'], ['profile-999999'], ['https://evil.invalid/profile-201']])
+@pytest.mark.parametrize('focuses', [None, [], {}, 'profile-990002', [True], [123],
+    ['profile-990001', 'profile-990001'], ['profile-990004'], ['https://evil.invalid/profile-990002']])
 def test_explicit_family_focuses_refuse_invalid_values_before_transport(focuses, monkeypatch):
     c = multi(); c['family_profiles'] = focuses
     def forbidden(*_args, **_kwargs): raise AssertionError('transport constructed')
