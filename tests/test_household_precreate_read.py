@@ -389,3 +389,54 @@ def test_schema_one_does_not_accept_budget_or_extra_anchors():
     with pytest.raises(Blocked): h.config(c)
     c = cfg(); c['profiles'].append('profile-990001')
     with pytest.raises(Blocked): h.config(c)
+
+
+def test_explicit_family_focuses_keep_all_pinned_profile_and_union_reads():
+    c = multi(); original = h.routes(c)
+    c['family_profiles'] = c['profiles'][1:3]
+    planned = h.routes(h.config(c))
+    assert [x for x in planned if x[1] != 'family'] == [x for x in original if x[1] != 'family']
+    assert [x[2] for x in planned if x[1] == 'family'] == c['family_profiles']
+    assert len(planned) == 11
+    client = Client(); saved = []
+    report = h.observe(c, client, saved.append, lambda: 200)
+    assert report['phase'] == 'HOUSEHOLD_BASELINE_COLLECTED'
+    assert client.calls == [x[0] for x in planned]
+    assert report['profile_mutations'] is False
+    assert report['retry_allowed'] is False
+    assert report['full_children_visibility'] == 'UNPROVED'
+
+
+@pytest.mark.parametrize('focuses', [None, [], {}, 'profile-201', [True], [123],
+    ['profile-990001', 'profile-990001'], ['profile-999999'], ['https://evil.invalid/profile-201']])
+def test_explicit_family_focuses_refuse_invalid_values_before_transport(focuses, monkeypatch):
+    c = multi(); c['family_profiles'] = focuses
+    def forbidden(*_args, **_kwargs): raise AssertionError('transport constructed')
+    monkeypatch.setattr(h.HTTPS, '__init__', forbidden)
+    with pytest.raises(Blocked): h.Vendor('ZZ-token-123', c)
+
+
+def test_schema_one_cannot_select_family_focuses():
+    c = cfg(); c['family_profiles'] = c['profiles']
+    with pytest.raises(Blocked): h.config(c)
+
+
+def test_explicit_family_focuses_preserve_pacing_budget_order_and_no_retry():
+    c = multi(); c['family_profiles'] = [c['profiles'][1]]; planned = h.routes(c)
+    c['max_gets'] = len(planned); waits = []
+    with patch.object(h.time, 'time', lambda: 200), patch.object(h.time, 'monotonic', lambda: 0), \
+            patch.object(h.time, 'sleep', waits.append):
+        v = h.Vendor('ZZ-token-123', c)
+        omitted = '/api/' + c['profiles'][2] + '/immediate-family?only_ids=true'
+        with pytest.raises(Blocked): v.admit_vendor('GET', omitted)
+        with pytest.raises(Blocked): v.admit_vendor('POST', planned[0][0])
+        for route, _, _ in planned: v.admit_vendor('GET', route)
+        assert waits == [15] * (len(planned) - 1)
+        with pytest.raises(Blocked): v.admit_vendor('GET', planned[-1][0])
+    c['max_gets'] -= 1
+    with pytest.raises(Blocked): h.config(c)
+
+
+def test_explicit_full_family_focus_list_is_legacy_identical():
+    c = multi(); expected = h.routes(c); c['family_profiles'] = c['profiles'][:]
+    assert h.routes(h.config(c)) == expected
