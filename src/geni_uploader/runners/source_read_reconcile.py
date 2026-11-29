@@ -209,11 +209,15 @@ def encrypt(recipient, value, path):
 
 def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt):
     envelope(env, get)
+    print('source-reconcile: envelope:pass')
     c = config(env['RECONCILE_CONFIG_JSON'], env['RECONCILE_CONFIG_SHA256'], clock)
+    print('source-reconcile: config:pass')
     temp = Path(env['RECONCILE_OUTPUT_DIR'])
     gate.require(temp.is_absolute() and not temp.exists())
     temp.mkdir(mode=0o700)
+    print('source-reconcile: output-dir:pass')
     seal(c['recipient'], {'preflight': True}, temp / 'preflight.age')
+    print('source-reconcile: preflight-seal:pass')
     report = {'phase': 'UNKNOWN', 'responses': [], 'sources': [], 'recreate_allowed': False,
               'journal_changes': False, 'writes': 0}
     try:
@@ -234,8 +238,8 @@ def main():
         execute(env, lambda path: gate.github_get(env['GITHUB_TOKEN'], path))
         print('source read complete; inspect encrypted evidence; no journal changes')
         return 0
-    except Exception:  # noqa: BLE001 - fixed output only
-        print('source read stopped; outcome UNKNOWN; no retry or journal changes')
+    except Exception as e:  # noqa: BLE001 - fixed output only
+        print('source read stopped; outcome UNKNOWN; no retry or journal changes; diagnostic:', type(e).__name__)
         return 1
 
 
