@@ -14,6 +14,7 @@ import json
 import os
 import re
 import stat
+import sys
 
 FACTS = frozenset({"death_date", "birth_date", "burial", "baptism"})
 STATUSES = frozenset({"planned", "verified", "incomplete"})
@@ -28,6 +29,18 @@ CURRENT_CAP = 500
 _SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,79}")
 _GUID = re.compile(r"[1-9][0-9]{0,29}")
 _CREDENTIAL_URL = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^/\s]*@")
+_SENSITIVE_NAME = (r"(?:access[_-]?token|id[_-]?token|refresh[_-]?token|token|api[_-]?key|apikey|"
+                   r"secret|passwd|password|pwd|session(?:id)?|sig(?:nature)?|auth(?:orization)?|"
+                   r"cookie|credential)")
+# A URL query or fragment carrying a sensitive parameter name.
+_QUERY_SECRET = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s?#]*[?#&][^\s]*?"
+                           + _SENSITIVE_NAME + r"=", re.IGNORECASE)
+# A bare assignment such as "password: x" or "api_key=x" anywhere in text.
+_ASSIGNED_SECRET = re.compile(r"\b" + _SENSITIVE_NAME + r"\s*[:=]\s*\S", re.IGNORECASE)
+# Well-known secret shapes: bearer values, private key blocks, common token prefixes.
+_SECRET_SHAPE = re.compile(r"(?:\bBearer\s+\S{8,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|"
+                           r"\bghp_[A-Za-z0-9]{20,}|\bgithub_pat_[A-Za-z0-9_]{20,}|"
+                           r"\bAKIA[0-9A-Z]{16}\b|\bxox[abprs]-[A-Za-z0-9-]{10,})")
 
 
 class ManifestError(ValueError):
@@ -47,11 +60,17 @@ def _text(value, cap, allow_empty):
         raise ManifestError("control character in text")
     if _CREDENTIAL_URL.search(value):
         raise ManifestError("credentialed URL in text")
+    if (_QUERY_SECRET.search(value) or _ASSIGNED_SECRET.search(value)
+            or _SECRET_SHAPE.search(value)):
+        raise ManifestError("secret-like content in text")
 
 
 def validate(data):
     """Reject anything outside schema v1 before any other use. Returns item count."""
-    if not isinstance(data, dict) or set(data) != TOP_KEYS or data["schema_version"] != 1:
+    if not isinstance(data, dict) or set(data) != TOP_KEYS:
+        raise ManifestError("invalid schema")
+    version = data["schema_version"]
+    if type(version) is not int or version != 1:
         raise ManifestError("invalid schema")
     items = data["items"]
     if not isinstance(items, list) or not 1 <= len(items) <= MAX_ITEMS:
@@ -117,7 +136,7 @@ def main(argv=None):
     try:
         count = validate(load(args.manifest))
     except ManifestError as exc:
-        print("citation-manifest: invalid (%s)" % exc, file=os.sys.stderr)
+        print("citation-manifest: invalid (%s)" % exc, file=sys.stderr)
         return 2
     print("citation-manifest: valid (%d item%s)" % (count, "s" if count != 1 else ""))
     return 0

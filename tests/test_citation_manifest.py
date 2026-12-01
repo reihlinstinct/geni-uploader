@@ -140,3 +140,38 @@ def test_modules_import_no_network_or_browser(tmp_path):
             "sys.exit(1 if blocked else 0)" % str(REPO / "src"))
     run = subprocess.run([sys.executable, "-S", "-c", code], capture_output=True)
     assert run.returncode == 0
+
+
+def test_schema_version_must_be_the_integer_one():
+    for version in (True, 1.0, "1", None):
+        with pytest.raises(cm.ManifestError):
+            cm.validate({"schema_version": version, "items": [item()]})
+
+
+@pytest.mark.parametrize("text", [
+    "see https://example.invalid/page?token=ZZ",
+    "see https://example.invalid/page?a=1&api_key=ZZ",
+    "see https://example.invalid/page#access_token=ZZ",
+    "password: ZZ",
+    "api-key=ZZ",
+    "Authorization: Bearer ZZZZZZZZZZ",
+    "-----BEGIN PRIVATE KEY-----",
+    "ghp_" + "Z" * 24,
+])
+def test_secret_like_content_rejected_in_value_and_note(text):
+    for field in ("value", "note"):
+        bad = item(); bad["set"][field] = text
+        with pytest.raises(cm.ManifestError) as err:
+            cm.validate({"schema_version": 1, "items": [bad]})
+        assert "ZZ" not in str(err.value)
+
+
+def test_ordinary_text_still_accepted():
+    ok = item()
+    ok["set"]["note"] = "Source: https://example.invalid/records/12?page=3 (death notice, ZZ)"
+    ok["set"]["value"] = "Authorized by the registrar, 15 December 1929"
+    assert cm.validate({"schema_version": 1, "items": [ok]}) == 1
+
+
+def test_stderr_uses_sys_not_os_sys():
+    assert "os.sys" not in Path(cm.__file__).read_text()
