@@ -327,3 +327,17 @@ def test_row_without_source_url_is_listed_with_empty_url():
     row = {'id': 'document-1', 'title': 'ZZ'}
     rows = p.listing(Fake({prefix + '?page=1&per_page=50': {'page': 1, 'results': [row]}}), prefix, lambda *_: None)
     assert rows == [{'id': 'document-1', 'title': 'ZZ', 'source_url': ''}]
+
+
+def test_reader_paces_calls_with_min_interval():
+    c = config(); slept = []
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def read(self, _): return b'{"id":"profile-991"}'
+    reader = p.Reader(c, 'ZZ-token', opener=SimpleNamespace(open=lambda *_a, **_k: Response()),
+                      clock=lambda: 0.0, sleep=slept.append, wallclock=lambda: 100)
+    reader.request('GET', '/api/profile?fields=id')
+    reader.request('GET', '/api/profile-g9993?fields=' + p.FIELDS)
+    assert slept == [p.MIN_CALL_INTERVAL_SECONDS]
+    assert p.MIN_CALL_INTERVAL_SECONDS >= 30

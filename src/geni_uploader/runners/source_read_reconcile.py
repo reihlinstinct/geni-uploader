@@ -17,6 +17,7 @@ DOC_FIELDS = 'id,title,source_url,description,tags,url'
 MAX_PAGES = 5
 MAX_CANDIDATES = 10
 MAX_CALLS = 25
+MIN_CALL_INTERVAL_SECONDS = 30
 
 
 def config(raw, digest, clock):
@@ -95,7 +96,7 @@ class Reader:
                      and self.wallclock() < self.c['expires_at'])
         self.seen.add(path)
         if self.last is not None:
-            self.sleep(max(0, 10 - (self.clock() - self.last)))
+            self.sleep(max(0, MIN_CALL_INTERVAL_SECONDS - (self.clock() - self.last)))
         gate.require(self.wallclock() < self.c['expires_at'])
         self.last = self.clock()
         request = urllib.request.Request('https://www.geni.com' + path,
