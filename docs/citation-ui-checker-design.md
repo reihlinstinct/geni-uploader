@@ -54,3 +54,43 @@ All required flags: `--observation`, `--expected-profile`, `--expected-document`
 The first supported layout contains only one Death Date row. Other labels, duplicate rows and mixed valid-plus-unknown rows stop; a useful row cannot mask unsupported extras. This conservative shape may reject a real dialog with additional facts until a separately reviewed adapter describes them. Argument parse errors are fixed text with no input echo. Observation input is an O_NOFOLLOW nonblocking open, verified regular by fstat and read at most100001bytes before the100000byte limit is applied. No symlinks, FIFOs or directories are admitted.
 
 URL identity accepts a cosmetic dotted or percent-encoded name slug, but rejects decoded separators, controls or whitespace. The exact numeric GUID, host and allowed Sources fragment remain required.
+
+## Citation manifest and offline plan (schema v1)
+
+### Route decision
+
+Route A (a documented public API write) is ruled out for now: the documented
+event structure carries no citation, value or note field, `profile/update` has
+no source or citation parameter, `document/tag` tags a person in a document
+(which is not a fact citation), and `document/add`/`document/update` carry no
+fact link. Route B (the web UI path with a scoped login) needs the account
+owner's explicit approval and is out of scope here. No undocumented endpoint
+will be guessed. The "unsupported by the documented API" wording in
+docs/usage.md stays until live read-back evidence exists.
+
+### Offline pieces
+
+`citation_manifest.py` validates a strict JSON manifest (schema v1). Each item
+has a stable slug id, `expect` (profile GUID, document GUID, fixed English
+fact label: `death_date`, `birth_date`, `burial` or `baptism`, and the exact
+current fact text or an empty string), `set` (citation Value and Note text),
+and a status of `planned`, `verified` or `incomplete`. Unknown keys, duplicate
+ids, malformed identifiers, overlong text, control characters and credentialed
+URLs are rejected with fixed tokens; content is never echoed. A status becomes
+`verified` only through read-back by a separately approved apply step, never
+from an attachment or tag. Private manifests stay in private repositories.
+
+`citation_plan.py` combines a validated manifest with one operator-supplied
+schema1 observation per item (from `citation_ui_check.py`) and prints a fixed
+vocabulary per item, in manifest order: `ready`, `stopped:<reason>`
+(`challenge`, `login`, `restricted`, `layout`, `invalid_observation`) or
+`mismatch`. `ready` is a diagnostic only: it does not authorize a write,
+prove edit permission, or prove a citation exists. The optional report file is
+created mode 0600 and never overwrites an existing file. Neither module has a
+network client, browser driver, login, cookie or secret handling.
+
+### Later, only after route A or B is decided
+
+An apply route would mirror the protected-source-executor gates: plan,
+approval, apply; user-only trigger; readiness flag default off; one item per
+run; durable checkpoint; read-back before an item is marked verified.
