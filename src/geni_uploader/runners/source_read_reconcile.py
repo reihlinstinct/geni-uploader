@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -76,7 +77,7 @@ class Reader:
     def __init__(self, c, token, *, opener=None, clock=time.monotonic, sleep=time.sleep, wallclock=time.time):
         self.c, self.token = c, token
         self.clock, self.sleep, self.wallclock = clock, sleep, wallclock
-        self.seen = set(); self.candidates = set(); self.last = None
+        self.seen = set(); self.candidates = set(); self.last = None; self.calls = 0
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, *_args):
                 raise gate.Blocked()
@@ -101,10 +102,17 @@ class Reader:
         self.last = self.clock()
         request = urllib.request.Request('https://www.geni.com' + path,
                                         headers={'Authorization': 'Bearer ' + self.token}, method='GET')
-        with self.opener.open(request, timeout=30) as r:
-            raw = r.read(2_000_001)
-            gate.require(len(raw) <= 2_000_000)
-            return json.loads(raw)
+        self.calls += 1
+        call = self.calls
+        try:
+            with self.opener.open(request, timeout=30) as r:
+                raw = r.read(2_000_001)
+                gate.require(len(raw) <= 2_000_000)
+                print('reconcile-read call', call, 'status', getattr(r, 'status', 'unknown'), flush=True)
+                return json.loads(raw)
+        except urllib.error.HTTPError as e:
+            print('reconcile-read call', call, 'http_error', e.code, flush=True)
+            raise
 
     def admit_document(self, oid):
         gate.require(type(oid) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', oid)

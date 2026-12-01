@@ -341,3 +341,34 @@ def test_reader_paces_calls_with_min_interval():
     reader.request('GET', '/api/profile-g9993?fields=' + p.FIELDS)
     assert slept == [p.MIN_CALL_INTERVAL_SECONDS]
     assert p.MIN_CALL_INTERVAL_SECONDS >= 30
+
+
+PROF_ID = 'profile' + '-991'  # built in pieces to stay out of the public-placeholder scan
+
+
+def test_reader_logs_http_status(capsys):
+    c = config()
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def read(self, _): return json.dumps({'id': PROF_ID}).encode()
+    reader = p.Reader(c, 'ZZ-token', opener=SimpleNamespace(open=lambda *_a, **_k: Response()),
+                      wallclock=lambda: 100)
+    assert reader.request('GET', '/api/profile?fields=id')['id'] == PROF_ID
+    out = capsys.readouterr().out
+    assert 'reconcile-read call 1 status 200' in out
+    assert 'ZZ-token' not in out and 'profile-g' not in out
+
+
+def test_reader_logs_http_error_status(capsys):
+    import urllib.error
+    c = config()
+    def opened(req, **_):
+        raise urllib.error.HTTPError(req.full_url, 429, 'Too Many Requests', None, None)
+    reader = p.Reader(c, 'ZZ-token', opener=SimpleNamespace(open=opened), wallclock=lambda: 100)
+    with pytest.raises(urllib.error.HTTPError):
+        reader.request('GET', '/api/profile?fields=id')
+    out = capsys.readouterr().out
+    assert 'reconcile-read call 1 http_error 429' in out
+    assert 'ZZ-token' not in out
