@@ -119,26 +119,27 @@ def test_cli_valid_and_invalid_without_echoing_content(tmp_path):
     good.write_text(json.dumps(manifest()), encoding="utf-8")
     script = REPO / "src" / "geni_uploader" / "client" / "citation_manifest.py"
     run = subprocess.run([sys.executable, str(script), "validate", "--manifest", str(good)],
-                         capture_output=True, text=True)
+                         check=False, capture_output=True, text=True)
     assert run.returncode == 0 and "valid (1 item)" in run.stdout
     secret = "ZZ-SENSITIVE-VALUE"
     bad = item(); bad["set"]["value"] = secret + "\n"
     badfile = tmp_path / "bad.json"
     badfile.write_text(json.dumps({"schema_version": 1, "items": [bad]}), encoding="utf-8")
     run = subprocess.run([sys.executable, str(script), "validate", "--manifest", str(badfile)],
-                         capture_output=True, text=True)
+                         check=False, capture_output=True, text=True)
     assert run.returncode == 2 and "invalid" in run.stderr
     assert secret not in run.stderr and secret not in run.stdout
 
 
 def test_modules_import_no_network_or_browser(tmp_path):
-    code = ("import sys; sys.path.insert(0, %r); "
+    code = ("import sys; sys.path.insert(0, {src!r}); "
             "import geni_uploader.client.citation_manifest, "
             "geni_uploader.client.citation_plan; "
             "blocked = [m for m in sys.modules if m.split('.')[0] in "
             "{'requests', 'urllib3', 'httpx', 'socket', 'selenium', 'playwright'}]; "
-            "sys.exit(1 if blocked else 0)" % str(REPO / "src"))
-    run = subprocess.run([sys.executable, "-S", "-c", code], capture_output=True)
+            "sys.exit(1 if blocked else 0)").replace(
+        "{src!r}", repr(str(REPO / "src")))
+    run = subprocess.run([sys.executable, "-S", "-c", code], check=False, capture_output=True)
     assert run.returncode == 0
 
 

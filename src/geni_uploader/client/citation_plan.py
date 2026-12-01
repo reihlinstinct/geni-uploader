@@ -66,13 +66,13 @@ def main(argv=None):
     try:
         results = plan(citation_manifest.load(args.manifest), args.observations)
     except citation_manifest.ManifestError as exc:
-        print("citation-plan: invalid manifest (%s)" % exc, file=sys.stderr)
+        print(f"citation-plan: invalid manifest ({exc})", file=sys.stderr)
         return 2
     for row in results:
         if row["status"] == "stopped":
-            print("citation-plan %s: stopped:%s" % (row["id"], row["reason"]))
+            print(f"citation-plan {row['id']}: stopped:{row['reason']}")
         else:
-            print("citation-plan %s: %s" % (row["id"], row["status"]))
+            print(f"citation-plan {row['id']}: {row['status']}")
     if args.output:
         fd = os.open(args.output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:

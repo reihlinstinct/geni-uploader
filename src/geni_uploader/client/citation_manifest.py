@@ -136,9 +136,9 @@ def main(argv=None):
     try:
         count = validate(load(args.manifest))
     except ManifestError as exc:
-        print("citation-manifest: invalid (%s)" % exc, file=sys.stderr)
+        print(f"citation-manifest: invalid ({exc})", file=sys.stderr)
         return 2
-    print("citation-manifest: valid (%d item%s)" % (count, "s" if count != 1 else ""))
+    print(f"citation-manifest: valid ({count} item{'s' if count != 1 else ''})")
     return 0
 
 

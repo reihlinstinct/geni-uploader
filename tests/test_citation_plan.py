@@ -21,7 +21,7 @@ def item(item_id, fact="death_date"):
 
 def observation(**kw):
     obs = {"schema": 1,
-           "profile_url": "https://www.geni.com/people/ZZ-Name/%s" % PROFILE,
+           "profile_url": f"https://www.geni.com/people/ZZ-Name/{PROFILE}",
            "document_guid": DOCUMENT,
            "sources_tab": True, "add_source_count": 1, "citation_dialog": True,
            "profile_edit": False, "login": False, "challenge": False,
@@ -100,7 +100,7 @@ def test_cli_output_file_mode_0600_and_no_values(tmp_path):
     script = REPO / "src" / "geni_uploader" / "client" / "citation_plan.py"
     run = subprocess.run([sys.executable, str(script), "--manifest", str(man),
                           "--observations", str(obsdir), "--output", str(out)],
-                         capture_output=True, text=True)
+                         check=False, capture_output=True, text=True)
     assert run.returncode == 0
     assert run.stdout.strip() == "citation-plan zz-death: ready"
     assert "15 December 1929" not in run.stdout and "ZZ synthetic" not in run.stdout
@@ -110,5 +110,5 @@ def test_cli_output_file_mode_0600_and_no_values(tmp_path):
                                                 "reason": None}]}
     rerun = subprocess.run([sys.executable, str(script), "--manifest", str(man),
                             "--observations", str(obsdir), "--output", str(out)],
-                           capture_output=True, text=True)
+                           check=False, capture_output=True, text=True)
     assert rerun.returncode != 0
