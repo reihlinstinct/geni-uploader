@@ -179,10 +179,34 @@ def test_stderr_uses_sys_not_os_sys():
     assert "os.sys" not in Path(cm.__file__).read_text()
 
 
-def test_secret_text_check_is_linear_on_long_input():
-    for text in ("a" * 300000, "://" + "a" * 300000, "?" + "a=&" * 100000,
-                 "x://h/?" + "q" * 300000):
+def test_secret_text_check_is_linear_on_capped_input():
+    shapes = ("://&" * 500, "://a&" * 400, "://" * 700, "?" + "a=&" * 700,
+              "x://h/?" + "q" * 2000, "a" * 2000)
+    for text in shapes:
         start = time.monotonic()
-        cm._QUERY_SECRET.search(text)
-        assert time.monotonic() - start < 2
-    assert cm._QUERY_SECRET.search("see https://x.org/p?a=1&token=abc")
+        for _ in range(20):
+            cm._query_secret(text)
+        assert (time.monotonic() - start) / 20 < 0.02
+    big = "://&" * 75000
+    start = time.monotonic()
+    cm._query_secret(big)
+    assert time.monotonic() - start < 0.5
+
+
+def test_secret_query_parameters_are_still_detected():
+    assert cm._query_secret("see https://x.org/p?a=1&token=abc")
+    assert cm._query_secret("https://x.org/p#access_token=z")
+    assert cm._query_secret("https://x.org/p?foo_token=z")
+    assert not cm._query_secret("https://x.org/p?page=2&q=tokenize")
+    assert not cm._query_secret("no url here token=")
+
+
+def test_text_validation_is_fast_on_adversarial_capped_notes():
+    for text in ("://&" * 500, "://a&" * 400, "://@" * 500, "password" * 250,
+                 "x://u:" * 330, "AKIA" * 500):
+        start = time.monotonic()
+        try:
+            cm._text(text[:2000], 2000, False)
+        except cm.ManifestError:
+            pass
+        assert time.monotonic() - start < 0.25

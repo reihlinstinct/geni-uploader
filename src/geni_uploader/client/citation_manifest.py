@@ -33,9 +33,21 @@ _SENSITIVE_NAME = (r"(?:access[_-]?token|id[_-]?token|refresh[_-]?token|token|ap
                    r"secret|passwd|password|pwd|session(?:id)?|sig(?:nature)?|auth(?:orization)?|"
                    r"cookie|credential)")
 # A URL query or fragment carrying a sensitive parameter name.
-# Spans are bounded so long non-whitespace input cannot cause backtracking blowup.
-_QUERY_SECRET = re.compile(r"://[^\s?#]{0,512}[?#&][^\s]{0,2048}?"
-                           + _SENSITIVE_NAME + r"=", re.IGNORECASE)
+# A sensitive parameter name inside a URL query or fragment. The name may sit after a
+# prefix inside the parameter (foo_token=); the prefix class stops at separators, so a
+# scan is linear and cannot backtrack across repeated "://" starts.
+_PARAM_SECRET = re.compile(r"[?#&][^\s=&?#]*" + _SENSITIVE_NAME + r"=", re.IGNORECASE)
+
+
+def _query_secret(value):
+    """True when a URL-like token carries a sensitive query or fragment parameter."""
+    for token in value.split():
+        start = token.find("://")
+        if start >= 0 and _PARAM_SECRET.search(token, start + 3):
+            return True
+    return False
+
+
 # A bare assignment such as "password: x" or "api_key=x" anywhere in text.
 _ASSIGNED_SECRET = re.compile(r"\b" + _SENSITIVE_NAME + r"\s*[:=]\s*\S", re.IGNORECASE)
 # Well-known secret shapes: bearer values, private key blocks, common token prefixes.
@@ -61,7 +73,7 @@ def _text(value, cap, allow_empty):
         raise ManifestError("control character in text")
     if _CREDENTIAL_URL.search(value):
         raise ManifestError("credentialed URL in text")
-    if (_QUERY_SECRET.search(value) or _ASSIGNED_SECRET.search(value)
+    if (_query_secret(value) or _ASSIGNED_SECRET.search(value)
             or _SECRET_SHAPE.search(value)):
         raise ManifestError("secret-like content in text")
 
