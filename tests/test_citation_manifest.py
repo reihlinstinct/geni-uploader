@@ -1,0 +1,142 @@
+"""Synthetic offline citation-manifest validation. No network."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from geni_uploader.client import citation_manifest as cm
+
+REPO = Path(__file__).resolve().parents[1]
+
+
+def item(item_id="zz-death"):
+    return {"id": item_id,
+            "expect": {"profile_guid": "6000000000000000001",
+                       "document_guid": "6000000000000000002",
+                       "fact": "death_date", "current_value": "15 Dec 1929"},
+            "set": {"value": "15 December 1929", "note": "ZZ synthetic record"},
+            "status": "planned"}
+
+
+def manifest(**kw):
+    data = {"schema_version": 1, "items": [item()]}
+    data.update(kw)
+    return data
+
+
+def test_valid_manifest_accepted():
+    assert cm.validate(manifest()) == 1
+    assert cm.validate({"schema_version": 1, "items": [item("zz-a"), item("zz-b")]}) == 2
+
+
+def test_unknown_keys_rejected_at_every_level():
+    with pytest.raises(cm.ManifestError):
+        cm.validate(manifest(extra=True))
+    bad = item(); bad["extra"] = 1
+    with pytest.raises(cm.ManifestError):
+        cm.validate({"schema_version": 1, "items": [bad]})
+    bad = item(); bad["expect"]["extra"] = 1
+    with pytest.raises(cm.ManifestError):
+        cm.validate({"schema_version": 1, "items": [bad]})
+    bad = item(); bad["set"]["extra"] = 1
+    with pytest.raises(cm.ManifestError):
+        cm.validate({"schema_version": 1, "items": [bad]})
+
+
+def test_schema_and_items_shape():
+    for data in ({}, {"schema_version": 2, "items": [item()]},
+                 {"schema_version": 1, "items": []},
+                 {"schema_version": 1, "items": "zz"}):
+        with pytest.raises(cm.ManifestError):
+            cm.validate(data)
+
+
+def test_identifiers_and_fact_and_status():
+    for key in ("profile_guid", "document_guid"):
+        for value in ("", "abc", "12a", 123, None):
+            bad = item(); bad["expect"][key] = value
+            with pytest.raises(cm.ManifestError):
+                cm.validate({"schema_version": 1, "items": [bad]})
+    for fact in ("Death Date", "death", "death_date ", 1):
+        bad = item(); bad["expect"]["fact"] = fact
+        with pytest.raises(cm.ManifestError):
+            cm.validate({"schema_version": 1, "items": [bad]})
+    for status in ("done", "ready", "", 1):
+        bad = item(); bad["status"] = status
+        with pytest.raises(cm.ManifestError):
+            cm.validate({"schema_version": 1, "items": [bad]})
+    for fact in ("death_date", "birth_date", "burial", "baptism"):
+        ok = item(); ok["expect"]["fact"] = fact
+        assert cm.validate({"schema_version": 1, "items": [ok]}) == 1
+
+
+def test_duplicate_and_invalid_ids():
+    with pytest.raises(cm.ManifestError):
+        cm.validate({"schema_version": 1, "items": [item("zz-a"), item("zz-a")]})
+    for slug in ("", "ZZ", "-zz", "zz_a", "zz a", "zz.a", 1):
+        with pytest.raises(cm.ManifestError):
+            cm.validate({"schema_version": 1, "items": [item(slug)]})
+
+
+def test_text_caps_control_chars_and_credentialed_urls():
+    bad = item(); bad["set"]["value"] = "x" * (cm.VALUE_CAP + 1)
+    with pytest.raises(cm.ManifestError):
+        cm.validate({"schema_version": 1, "items": [bad]})
+    bad = item(); bad["set"]["note"] = "x" * (cm.NOTE_CAP + 1)
+    with pytest.raises(cm.ManifestError):
+        cm.validate({"schema_version": 1, "items": [bad]})
+    for field, container in (("value", "set"), ("note", "set"), ("current_value", "expect")):
+        bad = item(); bad[container][field] = "line\nbreak"
+        with pytest.raises(cm.ManifestError):
+            cm.validate({"schema_version": 1, "items": [bad]})
+        bad = item(); bad[container][field] = "see https://user:pass@example.invalid/x"
+        with pytest.raises(cm.ManifestError):
+            cm.validate({"schema_version": 1, "items": [bad]})
+    bad = item(); bad["set"]["value"] = ""
+    with pytest.raises(cm.ManifestError):
+        cm.validate({"schema_version": 1, "items": [bad]})
+
+
+def test_load_rejects_symlink_and_duplicate_keys(tmp_path):
+    target = tmp_path / "m.json"
+    target.write_text(json.dumps(manifest()), encoding="utf-8")
+    assert cm.validate(cm.load(str(target))) == 1
+    link = tmp_path / "link.json"
+    link.symlink_to(target)
+    with pytest.raises(cm.ManifestError):
+        cm.load(str(link))
+    dupe = tmp_path / "dupe.json"
+    dupe.write_text('{"schema_version": 1, "schema_version": 1, "items": []}',
+                    encoding="utf-8")
+    with pytest.raises(cm.ManifestError):
+        cm.load(str(dupe))
+
+
+def test_cli_valid_and_invalid_without_echoing_content(tmp_path):
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps(manifest()), encoding="utf-8")
+    script = REPO / "src" / "geni_uploader" / "client" / "citation_manifest.py"
+    run = subprocess.run([sys.executable, str(script), "validate", "--manifest", str(good)],
+                         capture_output=True, text=True)
+    assert run.returncode == 0 and "valid (1 item)" in run.stdout
+    secret = "ZZ-SENSITIVE-VALUE"
+    bad = item(); bad["set"]["value"] = secret + "\n"
+    badfile = tmp_path / "bad.json"
+    badfile.write_text(json.dumps({"schema_version": 1, "items": [bad]}), encoding="utf-8")
+    run = subprocess.run([sys.executable, str(script), "validate", "--manifest", str(badfile)],
+                         capture_output=True, text=True)
+    assert run.returncode == 2 and "invalid" in run.stderr
+    assert secret not in run.stderr and secret not in run.stdout
+
+
+def test_modules_import_no_network_or_browser(tmp_path):
+    code = ("import sys; sys.path.insert(0, %r); "
+            "import geni_uploader.client.citation_manifest, "
+            "geni_uploader.client.citation_plan; "
+            "blocked = [m for m in sys.modules if m.split('.')[0] in "
+            "{'requests', 'urllib3', 'httpx', 'socket', 'selenium', 'playwright'}]; "
+            "sys.exit(1 if blocked else 0)" % str(REPO / "src"))
+    run = subprocess.run([sys.executable, "-S", "-c", code], capture_output=True)
+    assert run.returncode == 0
