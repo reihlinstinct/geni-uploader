@@ -2,6 +2,7 @@
 import json
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -176,3 +177,12 @@ def test_ordinary_text_still_accepted():
 
 def test_stderr_uses_sys_not_os_sys():
     assert "os.sys" not in Path(cm.__file__).read_text()
+
+
+def test_secret_text_check_is_linear_on_long_input():
+    for text in ("a" * 300000, "://" + "a" * 300000, "?" + "a=&" * 100000,
+                 "x://h/?" + "q" * 300000):
+        start = time.monotonic()
+        cm._QUERY_SECRET.search(text)
+        assert time.monotonic() - start < 2
+    assert cm._QUERY_SECRET.search("see https://x.org/p?a=1&token=abc")

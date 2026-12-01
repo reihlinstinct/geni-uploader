@@ -33,7 +33,8 @@ _SENSITIVE_NAME = (r"(?:access[_-]?token|id[_-]?token|refresh[_-]?token|token|ap
                    r"secret|passwd|password|pwd|session(?:id)?|sig(?:nature)?|auth(?:orization)?|"
                    r"cookie|credential)")
 # A URL query or fragment carrying a sensitive parameter name.
-_QUERY_SECRET = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s?#]*[?#&][^\s]*?"
+# Spans are bounded so long non-whitespace input cannot cause backtracking blowup.
+_QUERY_SECRET = re.compile(r"://[^\s?#]{0,512}[?#&][^\s]{0,2048}?"
                            + _SENSITIVE_NAME + r"=", re.IGNORECASE)
 # A bare assignment such as "password: x" or "api_key=x" anywhere in text.
 _ASSIGNED_SECRET = re.compile(r"\b" + _SENSITIVE_NAME + r"\s*[:=]\s*\S", re.IGNORECASE)
