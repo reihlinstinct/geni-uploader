@@ -70,7 +70,7 @@ docs/usage.md stays until live read-back evidence exists.
 
 ### Offline pieces
 
-`citation_manifest.py` validates a strict JSON manifest (schema v1). Each item
+`src/geni_uploader/client/citation_manifest.py` validates a strict JSON manifest (schema v1). Each item
 has a stable slug id, `expect` (profile GUID, document GUID, fixed English
 fact label: `death_date`, `birth_date`, `burial` or `baptism`, and the exact
 current fact text or an empty string), `set` (citation Value and Note text),
@@ -80,14 +80,20 @@ URLs are rejected with fixed tokens; content is never echoed. A status becomes
 `verified` only through read-back by a separately approved apply step, never
 from an attachment or tag. Private manifests stay in private repositories.
 
-`citation_plan.py` combines a validated manifest with one operator-supplied
-schema1 observation per item (from `citation_ui_check.py`) and prints a fixed
+`src/geni_uploader/client/citation_plan.py` combines a validated manifest with one operator-supplied
+schema1 observation per item (from `src/geni_uploader/client/citation_ui_check.py`) and prints a fixed
 vocabulary per item, in manifest order: `ready`, `stopped:<reason>`
 (`challenge`, `login`, `restricted`, `layout`, `invalid_observation`) or
 `mismatch`. `ready` is a diagnostic only: it does not authorize a write,
 prove edit permission, or prove a citation exists. The optional report file is
 created mode 0600 and never overwrites an existing file. Neither module has a
 network client, browser driver, login, cookie or secret handling.
+
+Commands, both offline:
+
+`python src/geni_uploader/client/citation_manifest.py validate --manifest manifest.private.json`
+
+`python src/geni_uploader/client/citation_plan.py --manifest manifest.private.json --observations observations-dir --output plan.private.json`
 
 ### Later, only after route A or B is decided
 

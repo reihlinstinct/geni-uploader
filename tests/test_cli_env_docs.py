@@ -18,6 +18,8 @@ ALLOWLIST = ROOT / '.github' / 'docs-vs-code-allowlist.txt'
 # Entry point script -> designated docs that must document its CLI surface.
 ENTRY_POINTS = {
     'src/geni_uploader/client/citation_ui_check.py': ['docs/citation-ui-checker-design.md'],
+    'src/geni_uploader/client/citation_manifest.py': ['docs/citation-ui-checker-design.md'],
+    'src/geni_uploader/client/citation_plan.py': ['docs/citation-ui-checker-design.md'],
     'geni_upload.py': ['docs/usage.md', 'docs/geni-token.md',
                        'docs/API-CLIENT-DESIGN.md', 'docs/guid-resolution.md',
                        'README.md'],
@@ -181,6 +183,8 @@ MARKERS = {
     'src/geni_uploader/cli/parent_output.py': 'parent_output.py',
     'src/geni_uploader/presentation/visual_plan.py': 'visual_plan.py',
     'src/geni_uploader/client/citation_ui_check.py': 'src/geni_uploader/client/citation_ui_check.py',
+    'src/geni_uploader/client/citation_manifest.py': 'src/geni_uploader/client/citation_manifest.py',
+    'src/geni_uploader/client/citation_plan.py': 'src/geni_uploader/client/citation_plan.py',
     'geni_upload.py': 'geni_upload.py',
     'ghcr.io/reihlinstinct/geni-uploader@': 'geni_upload.py',
     'source_details.py': 'source_details.py',
