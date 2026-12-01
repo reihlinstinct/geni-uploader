@@ -372,3 +372,13 @@ def test_reader_logs_http_error_status(capsys):
     out = capsys.readouterr().out
     assert 'reconcile-read call 1 http_error 429' in out
     assert 'ZZ-token' not in out
+
+
+def test_page_cap_covers_572_documents_and_stays_under_call_cap():
+    assert p.MAX_PAGES == 15 and p.MAX_PAGES < p.MAX_CALLS
+    prefix = '/api/user/uploaded-documents'; replies = {}
+    for page in range(1, 13):
+        replies[prefix + f'?page={page}&per_page=50'] = {'page': page,
+            'results': [{'id': f'document-{page}', 'title': 'ZZ', 'source_url': 'https://zz.invalid'}],
+            'next_page': f'?page={page + 1}' if page < 12 else None}
+    assert len(p.listing(Fake(replies), prefix, lambda *_: None)) == 12
