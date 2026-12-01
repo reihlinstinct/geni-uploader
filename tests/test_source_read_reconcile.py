@@ -327,3 +327,31 @@ def test_row_without_source_url_is_listed_with_empty_url():
     row = {'id': 'document-1', 'title': 'ZZ'}
     rows = p.listing(Fake({prefix + '?page=1&per_page=50': {'page': 1, 'results': [row]}}), prefix, lambda *_: None)
     assert rows == [{'id': 'document-1', 'title': 'ZZ', 'source_url': ''}]
+
+
+def test_reader_logs_http_status(capsys):
+    c = config()
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def read(self, _): return b'{"id":"profile-991"}'
+    reader = p.Reader(c, 'ZZ-token', opener=SimpleNamespace(open=lambda *_a, **_k: Response()),
+                      wallclock=lambda: 100)
+    assert reader.request('GET', '/api/profile?fields=id')['id'] == 'profile-991'
+    out = capsys.readouterr().out
+    assert 'reconcile-read call 1 status 200' in out
+    assert 'ZZ-token' not in out and 'profile-g' not in out
+
+
+def test_reader_logs_http_error_status(capsys):
+    import urllib.error
+    c = config()
+    def opened(req, **_):
+        raise urllib.error.HTTPError(req.full_url, 429, 'Too Many Requests', None, None)
+    reader = p.Reader(c, 'ZZ-token', opener=SimpleNamespace(open=opened), wallclock=lambda: 100)
+    with pytest.raises(urllib.error.HTTPError):
+        reader.request('GET', '/api/profile?fields=id')
+    out = capsys.readouterr().out
+    assert 'reconcile-read call 1 http_error 429' in out
+    assert 'ZZ-token' not in out
