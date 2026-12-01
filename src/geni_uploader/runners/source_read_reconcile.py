@@ -136,6 +136,9 @@ def listing(reader, prefix, capture):
                      and type(value.get('results')) is list and len(value['results']) <= 50
                      and (single_page or (type(value.get('page')) is int and value['page'] == page)))
         for row in value['results']:
+            # Geni omits source_url on documents that have none; treat it as empty, never as a match.
+            if type(row) is dict and 'source_url' not in row:
+                row = dict(row, source_url='')
             gate.require(type(row) is dict and 'error' not in row
                          and type(row.get('id')) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', row['id'])
                          and type(row.get('title')) is str and type(row.get('source_url')) is str
