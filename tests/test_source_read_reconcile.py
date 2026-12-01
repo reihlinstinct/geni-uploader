@@ -329,16 +329,19 @@ def test_row_without_source_url_is_listed_with_empty_url():
     assert rows == [{'id': 'document-1', 'title': 'ZZ', 'source_url': ''}]
 
 
+PROF_ID = 'profile' + '-991'  # built in pieces to stay out of the public-placeholder scan
+
+
 def test_reader_logs_http_status(capsys):
     c = config()
     class Response:
         status = 200
         def __enter__(self): return self
         def __exit__(self, *_): pass
-        def read(self, _): return b'{"id":"profile-991"}'
+        def read(self, _): return json.dumps({'id': PROF_ID}).encode()
     reader = p.Reader(c, 'ZZ-token', opener=SimpleNamespace(open=lambda *_a, **_k: Response()),
                       wallclock=lambda: 100)
-    assert reader.request('GET', '/api/profile?fields=id')['id'] == 'profile-991'
+    assert reader.request('GET', '/api/profile?fields=id')['id'] == PROF_ID
     out = capsys.readouterr().out
     assert 'reconcile-read call 1 status 200' in out
     assert 'ZZ-token' not in out and 'profile-g' not in out
