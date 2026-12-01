@@ -130,7 +130,7 @@ def single(value):
 
 
 def listing(reader, prefix, capture):
-    rows = []; ids = set()
+    rows = []; ids = {}; first_page = {}
     for page in range(1, MAX_PAGES + 1):
         route = prefix + '?page=' + str(page) + '&per_page=50'
         value = reader.request('GET', route); capture(route, value)
@@ -150,9 +150,15 @@ def listing(reader, prefix, capture):
                 row = dict(row, source_url='')
             gate.require(type(row) is dict and 'error' not in row
                          and type(row.get('id')) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', row['id'])
-                         and type(row.get('title')) is str and type(row.get('source_url')) is str
-                         and row['id'] not in ids)
-            ids.add(row['id']); rows.append(row)
+                         and type(row.get('title')) is str and type(row.get('source_url')) is str)
+            if row['id'] in ids:
+                # Pagination shifts while documents are uploaded, so an id can repeat on a later page.
+                # Identical data is skipped; conflicting data for the same id never is.
+                seen = ids[row['id']]
+                gate.require(first_page[row['id']] != page)  # a repeat inside one page is never pagination drift
+                gate.require(seen['title'] == row['title'] and seen['source_url'] == row['source_url'])
+                continue
+            ids[row['id']] = row; first_page[row['id']] = page; rows.append(row)
         nxt = value.get('next_page'); other = value.get('next')
         gate.require(other is None or other == nxt)
         if nxt is None or nxt == '':

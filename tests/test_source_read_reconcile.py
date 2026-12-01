@@ -382,3 +382,31 @@ def test_page_cap_covers_572_documents_and_stays_under_call_cap():
             'results': [{'id': f'document-{page}', 'title': 'ZZ', 'source_url': 'https://zz.invalid'}],
             'next_page': f'?page={page + 1}' if page < 12 else None}
     assert len(p.listing(Fake(replies), prefix, lambda *_: None)) == 12
+
+
+def _two_pages(second_row):
+    prefix = '/api/user/uploaded-documents'
+    row = {'id': 'document-1', 'title': 'ZZ', 'source_url': 'https://zz.invalid'}
+    return prefix, {
+        prefix + '?page=1&per_page=50': {'page': 1, 'results': [row], 'next_page': '?page=2'},
+        prefix + '?page=2&per_page=50': {'page': 2, 'results': [second_row, {'id': 'document-2', 'title': 'YY', 'source_url': ''}], 'next_page': None}}
+
+
+def test_repeated_id_with_identical_row_is_skipped():
+    prefix, replies = _two_pages({'id': 'document-1', 'title': 'ZZ', 'source_url': 'https://zz.invalid'})
+    rows = p.listing(Fake(replies), prefix, lambda *_: None)
+    assert [r['id'] for r in rows] == ['document-1', 'document-2']
+
+
+@pytest.mark.parametrize('field', ['title', 'source_url'])
+def test_repeated_id_with_conflicting_row_stops(field):
+    row = {'id': 'document-1', 'title': 'ZZ', 'source_url': 'https://zz.invalid'}; row[field] = 'conflict'
+    prefix, replies = _two_pages(row)
+    with pytest.raises(p.gate.Blocked): p.listing(Fake(replies), prefix, lambda *_: None)
+
+
+def test_repeated_id_inside_one_page_stops():
+    prefix = '/api/user/uploaded-documents'
+    row = {'id': 'document-1', 'title': 'ZZ', 'source_url': 'https://zz.invalid'}
+    replies = {prefix + '?page=1&per_page=50': {'page': 1, 'results': [row, dict(row)], 'next_page': None}}
+    with pytest.raises(p.gate.Blocked): p.listing(Fake(replies), prefix, lambda *_: None)
