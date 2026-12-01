@@ -504,7 +504,7 @@ def test_fixed_metadata_checkpoints_stop_before_credential_access(
 @pytest.mark.parametrize('failure,last_stage', [
     ('shape', 'primary-pair-shape:start'),
     ('attestation', 'readiness-enabled:start'),
-    ('binding', 'primary-final-custody-owner-binding:start'),
+    ('binding', 'primary-final-custody-owner-binding:refuse:unclassified_refusal'),
 ])
 def test_fixed_primary_checkpoints_preserve_fail_closed_boundaries(
         tmp_path, monkeypatch, capsys, failure, last_stage):
@@ -577,3 +577,46 @@ def test_readiness_subgates_are_value_free_and_fail_closed(monkeypatch, capsys, 
     assert output.splitlines()[-1] == 'source-gate: ' + last_stage
     assert 'ZZ-private' not in output
     assert 'primary-readiness-attestation:pass' not in output
+
+
+@pytest.mark.parametrize('mode', ['plan', 'run'])
+@pytest.mark.parametrize('diagnostic,reason', [
+    ('custody-preflight: refuse (owner binding lookup failed)', 'owner_lookup_failed'),
+    ('custody-preflight: refuse (access token owner does not match attested owner)', 'owner_mismatch'),
+    ('custody-preflight: refuse (bundle write transaction is not final)', 'bundle_not_final'),
+    ('custody-preflight: refuse (bundle fields are not the exact final form)', 'bundle_fields_invalid'),
+    ('custody-preflight: refuse (attestation shape is not the reviewed form)', 'attestation_shape_invalid'),
+    ('custody-preflight: refuse (attestation owner node is malformed)', 'attestation_owner_invalid'),
+    ('custody-preflight: refuse (attestation merge status is not a known value)', 'attestation_merge_status_invalid'),
+    ('custody-preflight: refuse (attestation observation time is not a valid past timestamp)', 'attestation_time_invalid'),
+    ('ZZ-private-verdict token owner secret', 'unclassified_refusal'),
+    ('custody-preflight: refuse (owner binding lookup failed)\nZZ-private-injection', 'unclassified_refusal'),
+    (None, 'unclassified_refusal'),
+    ({'ZZ-private-secret': True}, 'unclassified_refusal'),
+])
+def test_custody_refusal_exact_allowlist_no_effects(tmp_path, monkeypatch, capsys, mode, diagnostic, reason):
+    _, env, data = fixture(mode)
+    env['SOURCE_TEMP'] = str(tmp_path / 'ZZ-out')
+    monkeypatch.setattr(p.custody, 'verdict', lambda *_a: (3, diagnostic))
+    entry = p.execute_plan if mode == 'plan' else p.execute
+    with pytest.raises(p.Blocked):
+        entry(env, data.__getitem__, lambda: 200,
+              lambda *_a, **_k: pytest.fail('encryption/container reached'))
+    output = capsys.readouterr().out
+    assert output.splitlines()[-1] == 'source-gate: primary-final-custody-owner-binding:refuse:' + reason
+    assert 'ZZ-private' not in output
+    assert 'ZZ-geni-secret' not in output and 'ZZ-refresh' not in output
+    assert 'container:start' not in output
+    assert not (tmp_path / 'ZZ-out').exists()
+
+
+@pytest.mark.parametrize('mode', ['plan', 'run'])
+def test_custody_success_emits_no_refusal_and_preserves_pair(monkeypatch, capsys, mode):
+    _, env, _ = fixture(mode)
+    seen = []
+    monkeypatch.setattr(p.custody, 'verdict', lambda raw, token: seen.append((raw, token)) or (0, 'ZZ-private-success'))
+    assert p.ready_primary_pair(env) == env['PRIMARY_SOURCE_TOKEN']
+    assert seen == [(env['PRIMARY_SOURCE_BUNDLE'], env['PRIMARY_SOURCE_TOKEN'])]
+    output = capsys.readouterr().out
+    assert 'primary-final-custody-owner-binding:pass' in output
+    assert ':refuse:' not in output and 'ZZ-private' not in output
