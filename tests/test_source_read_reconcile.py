@@ -309,3 +309,14 @@ def test_missing_page_on_later_empty_page_remains_unknown():
         {'id': 'document-991', 'source_url': 'https://zz.invalid', 'title': 'ZZ'}], 'next_page': '?page=2'},
         prefix + '?page=2&per_page=50': {'results': []}}
     with pytest.raises(p.gate.Blocked): p.listing(Fake(values), prefix, lambda *_: None)
+
+
+def test_real_single_page_shape_without_page_key_is_complete_only_when_total_matches():
+    prefix = '/api/user/uploaded-documents'
+    row = {'id': 'document-1', 'title': 'ZZ', 'source_url': 'https://zz.invalid'}
+    good = {prefix + '?page=1&per_page=50': {'results': [row], 'total_count': 1}}
+    assert len(p.listing(Fake(good), prefix, lambda *_: None)) == 1
+    for bad in ({'results': [row], 'total_count': 2}, {'results': [row], 'total_count': 1, 'next_page': '?page=2'},
+                {'results': [row]}):
+        with pytest.raises(p.gate.Blocked):
+            p.listing(Fake({prefix + '?page=1&per_page=50': bad}), prefix, lambda *_: None)

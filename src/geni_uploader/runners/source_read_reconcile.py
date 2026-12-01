@@ -127,9 +127,14 @@ def listing(reader, prefix, capture):
         value = reader.request('GET', route); capture(route, value)
         if page == 1 and type(value) is dict and set(value) == {'results'} and value['results'] == []:
             return []
+        # Geni's real single-page reply is only {'results', 'total_count'} (no 'page').
+        # Accept that shape for page 1 alone when total_count shows the list is complete.
+        single_page = (page == 1 and type(value) is dict and 'page' not in value
+                       and set(value) == {'results', 'total_count'} and type(value['results']) is list
+                       and type(value['total_count']) is int and value['total_count'] == len(value['results']) < 50)
         gate.require(type(value) is dict and 'error' not in value
                      and type(value.get('results')) is list and len(value['results']) <= 50
-                     and type(value.get('page')) is int and value['page'] == page)
+                     and (single_page or (type(value.get('page')) is int and value['page'] == page)))
         for row in value['results']:
             gate.require(type(row) is dict and 'error' not in row
                          and type(row.get('id')) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', row['id'])
