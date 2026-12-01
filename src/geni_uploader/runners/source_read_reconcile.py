@@ -15,7 +15,7 @@ import geni_uploader.runners.protected_source_approval as gate
 WORKFLOW = '.github/workflows/source-read-reconcile.yml'
 FIELDS = 'id,guid,name,display_name'
 DOC_FIELDS = 'id,title,source_url,description,tags,url'
-MAX_PAGES = 5
+MAX_PAGES = 15
 MAX_CANDIDATES = 10
 MAX_CALLS = 25
 MIN_CALL_INTERVAL_SECONDS = 30
