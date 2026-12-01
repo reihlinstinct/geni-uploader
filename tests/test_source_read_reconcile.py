@@ -266,7 +266,7 @@ def test_reader_response_size_pacing_and_candidate_cap():
                       clock=lambda: clock[0], sleep=waits.append, wallclock=lambda: 100)
     reader.request('GET', '/api/profile?fields=id'); clock[0] = 3
     reader.request('GET', '/api/profile-g9993?fields=' + p.FIELDS)
-    assert waits == [7]
+    assert waits == [p.MIN_CALL_INTERVAL_SECONDS - 3]
     for n in range(1, p.MAX_CANDIDATES + 1): reader.admit_document(f'document-{n}')
     with pytest.raises(p.gate.Blocked): reader.admit_document('document-999')
     with pytest.raises(p.gate.Blocked): reader.admit_document('../ZZ')
@@ -334,7 +334,7 @@ def test_reader_paces_calls_with_min_interval():
     class Response:
         def __enter__(self): return self
         def __exit__(self, *_): pass
-        def read(self, _): return b'{"id":"profile-991"}'
+        def read(self, _): return json.dumps({'id': 'profile' + '-991'}).encode()
     reader = p.Reader(c, 'ZZ-token', opener=SimpleNamespace(open=lambda *_a, **_k: Response()),
                       clock=lambda: 0.0, sleep=slept.append, wallclock=lambda: 100)
     reader.request('GET', '/api/profile?fields=id')
