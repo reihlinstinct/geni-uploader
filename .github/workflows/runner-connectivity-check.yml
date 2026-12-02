@@ -1,0 +1,25 @@
+name: Runner connectivity check (read-only, manual)
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type CHECK for one tokenless Geni connectivity request; fixed verdict only'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: dedicated-runner-connectivity-check
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.confirm == 'CHECK' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: One tokenless request; fixed verdict only
+        run: python3 -I tools/connectivity_check.py
