@@ -1,3 +1,4 @@
+import copy
 import json
 import subprocess
 from pathlib import Path
@@ -70,3 +71,55 @@ def test_workflow_is_manual_secondary_only_no_primary_or_refresh():
 ])
 def test_stop_line_carries_fixed_class(exc, kind):
     assert p.failure_class(exc) == kind
+
+
+def _class_of(fn):
+    with pytest.raises(Blocked) as error:
+        fn()
+    return p.failure_class(error.value), str(error.value)
+
+
+@pytest.mark.parametrize('kind', ['config', 'token', 'response_error', 'response_profile',
+                                  'response_shape'])
+def test_validation_subclass_names_are_fixed_enum(kind):
+    assert p.failure_class(Blocked('validation:' + kind)) == 'validation_' + kind
+    assert p.failure_class(Blocked('validation:ZZ-other')) == 'validation'
+
+
+@pytest.mark.parametrize('change,kind', [
+    ('rerun', 'validation_config'), ('confirm', 'validation_config'),
+    ('policy', 'validation_config'), ('recipient', 'validation_config'),
+    ('bad-connection', 'validation_config'), ('token', 'validation_token'),
+])
+def test_setup_failures_report_config_or_token(tmp_path, monkeypatch, change, kind):
+    environment = env(tmp_path)
+    if change == 'rerun': environment['PROBE_RUN_ATTEMPT'] = '2'
+    if change == 'confirm': environment['PROBE_CONFIRM'] = 'ZZwrong'
+    if change == 'policy': environment['PROBE_MERGE_POLICY'] = 'CUSTODY'
+    if change == 'bad-connection': environment['SECONDARY_PROBE_CONNECTION_JSON'] = 'ZZnotjson'
+    if change == 'token': environment['SECONDARY_PROBE_TOKEN'] = 'ZZ short'
+    if change == 'recipient':
+        monkeypatch.setattr(p, 'encrypt', lambda *a: (_ for _ in ()).throw(Blocked()))
+    else:
+        monkeypatch.setattr(p, 'encrypt', lambda *a: b'age-encryption.org/v1\nZZ')
+    got, message = _class_of(lambda: p.run(environment))
+    assert got == kind and 'ZZ' not in message
+
+
+@pytest.mark.parametrize('mutate,kind', [
+    (lambda r: r['profile'].update(id='ZZnotowner'), 'validation_response_profile'),
+    (lambda r: r['profile'].update(merge_pending=True), 'validation_response_profile'),
+    (lambda r: r['profile'].update(first_name='ZZother', last_name='ZZperson'),
+     'validation_response_profile'),
+    (lambda r: r[C['owner_node'] + '/immediate-family'].update(focus='ZZ'),
+     'validation_response_shape'),
+    (lambda r: r[C['owner_node'] + '/immediate-family'].update(nodes=[]),
+     'validation_response_shape'),
+    (lambda r: r[next(k for k in r if k.startswith('union-'))].update(partners='ZZ'), 'validation_response_shape'),
+])
+def test_collect_failures_report_profile_or_shape(mutate, kind):
+    client = Client()
+    client.responses = copy.deepcopy(client.responses)
+    mutate(client.responses)
+    got, message = _class_of(lambda: p.collect(C, client))
+    assert got == kind and 'ZZ' not in message

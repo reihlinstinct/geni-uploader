@@ -19,6 +19,30 @@ LIMIT = 1024 * 1024
 FIELDS = 'id,guid,first_name,middle_name,last_name,maiden_name,names,public,is_alive,merge_pending,merged_into,unions'
 
 
+CLASSES = ('config', 'token', 'response_error', 'response_profile', 'response_shape')
+
+
+def require_class(condition, kind):
+    """Like require, but the failure carries a fixed sub-class name and never a value."""
+    if not condition:
+        raise Blocked('validation:' + kind)
+
+
+def prof(condition):
+    require_class(condition, 'response_profile')
+
+
+def shape(condition):
+    require_class(condition, 'response_shape')
+
+
+def safe_text(value):
+    try:
+        text(value)
+    except Blocked:
+        raise Blocked('validation:response_shape') from None
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise Blocked('probe stopped; redirect refused')
@@ -51,17 +75,17 @@ def connection(data):
 
 
 def profile(value, owner, expected, *, allow_unknown_merge=False):
-    require(type(value) is dict and value.get('id') == owner
+    prof(type(value) is dict and value.get('id') == owner
             and 'error' not in value and 'results' not in value
             and not any(k in value for k in ('next_page', 'paging', 'pagination')))
     require(type(allow_unknown_merge) is bool)
     unknown = ('merge_pending' not in value and 'merged_into' not in value)
-    require((allow_unknown_merge and unknown) or
+    prof((allow_unknown_merge and unknown) or
             (value.get('merged_into') is None and value.get('merge_pending') is False))
     # Exact expected root-name tokens, not names from relatives or a broad graph.
     names = [value.get(k, '') for k in ('first_name', 'middle_name', 'last_name', 'maiden_name')]
-    require(all(type(n) is str for n in names))
-    require(all(w.casefold() in ' '.join(names).casefold().split() for w in expected.split()))
+    prof(all(type(n) is str for n in names))
+    prof(all(w.casefold() in ' '.join(names).casefold().split() for w in expected.split()))
     return value
 
 
@@ -88,16 +112,22 @@ class ReadOnly:
                                      headers={'Authorization': 'Bearer ' + self.token}, method='GET')
         try:
             with self.opener.open(req, timeout=30) as response:
-                require(response.status == 200 and response.geturl() == req.full_url)
+                require_class(response.status == 200 and response.geturl() == req.full_url,
+                              'response_error')
                 raw = response.read(LIMIT + 1)
-                require(len(raw) <= LIMIT)
-                result = json.loads(raw.decode('utf-8'))
-                require(type(result) is dict and 'error' not in result)
+                shape(len(raw) <= LIMIT)
+                try:
+                    result = json.loads(raw.decode('utf-8'))
+                except ValueError:
+                    raise Blocked('validation:response_shape') from None
+                shape(type(result) is dict)
+                require_class('error' not in result, 'response_error')
                 return result
+        except Blocked:
+            raise
         except (urllib.error.URLError, TimeoutError, OSError, ValueError,
                 http.client.HTTPException) as exc:
             raise Blocked('probe stopped; request or response unavailable') from exc
-
 
 def collect(config, client, *, allow_unknown_merge=False):
     """Minimal protected observations. No parent-completeness/readiness claim."""
@@ -107,72 +137,72 @@ def collect(config, client, *, allow_unknown_merge=False):
     self_profile = profile(client.get('profile'), owner, name, allow_unknown_merge=allow_unknown_merge)
     owner_profile = profile(client.get(owner), owner, name, allow_unknown_merge=allow_unknown_merge)
     family = client.get(owner + '/immediate-family')
-    require(type(family.get('focus')) is dict and family['focus'].get('id') == owner
+    shape(type(family.get('focus')) is dict and family['focus'].get('id') == owner
             and type(family.get('nodes')) is dict and len(family['nodes']) <= 100
             and set(family) <= {'focus', 'nodes'})
     profile(family['focus'], owner, name, allow_unknown_merge=allow_unknown_merge)
     # Extract bounded typed leaves, never copy nested provider objects.
     def edges(value):
-        require(type(value) is list and len(value) <= 100)
-        require(all(type(v) is str and re.fullmatch(
+        shape(type(value) is list and len(value) <= 100)
+        shape(all(type(v) is str and re.fullmatch(
             r'(?:profile|union)-[0-9]{1,30}', v) for v in value))
-        require(len(set(value)) == len(value))
+        shape(len(set(value)) == len(value))
         return list(value)
 
     def minimal(value):
-        require(type(value) is dict)
+        shape(type(value) is dict)
         result = {}
         if 'id' in value:
-            require(type(value['id']) is str and re.fullmatch(
+            shape(type(value['id']) is str and re.fullmatch(
                 r'(?:profile|union)-[0-9]{1,30}', value['id']))
             result['id'] = value['id']
         if 'guid' in value:
-            require(type(value['guid']) is str and re.fullmatch(r'[0-9]{1,30}', value['guid']))
+            shape(type(value['guid']) is str and re.fullmatch(r'[0-9]{1,30}', value['guid']))
             result['guid'] = value['guid']
         for key in ('public', 'is_alive', 'merge_pending'):
             if key in value:
-                require(type(value[key]) is bool)
+                shape(type(value[key]) is bool)
                 result[key] = value[key]
         if 'merged_into' in value:
-            require(value['merged_into'] is None)
+            shape(value['merged_into'] is None)
             result['merged_into'] = None
         name_fields = {'first_name', 'middle_name', 'last_name', 'maiden_name'}
         for key in name_fields:
             if key in value:
-                text(value[key])
+                safe_text(value[key])
                 result[key] = value[key]
         if 'names' in value:
             names = value['names']
-            require(type(names) is dict and len(names) <= 10)
+            shape(type(names) is dict and len(names) <= 10)
             result['names'] = {}
             for locale, fields in names.items():
-                require(type(locale) is str and re.fullmatch(r'[a-z]{2}', locale)
+                shape(type(locale) is str and re.fullmatch(r'[a-z]{2}', locale)
                         and type(fields) is dict and 1 <= len(fields) <= 4
                         and set(fields) <= name_fields)
                 for leaf in fields.values():
-                    text(leaf)
+                    safe_text(leaf)
                 result['names'][locale] = dict(fields)
         for key in ('unions', 'partners', 'children', 'adopted_children', 'foster_children'):
             if key in value:
                 result[key] = edges(value[key])
                 kind = 'union-' if key == 'unions' else 'profile-'
-                require(all(v.startswith(kind) for v in result[key]))
+                shape(all(v.startswith(kind) for v in result[key]))
         return result
     nodes = {}
     union_ids = set()
     for key, value in family['nodes'].items():
-        require(type(key) is str and re.fullmatch(r'(profile|union)-[0-9]{1,30}', key)
+        shape(type(key) is str and re.fullmatch(r'(profile|union)-[0-9]{1,30}', key)
                 and type(value) is dict and value.get('id') == key)
         nodes[key] = minimal(value)
         if key.startswith('union-'):
             union_ids.add(key)
-    require(len(union_ids) <= 10)
+    shape(len(union_ids) <= 10)
     unions = []
     for uid in sorted(union_ids):
         union = client.get(uid)
-        require(union.get('id') == uid)
+        shape(union.get('id') == uid)
         for field in ('partners', 'children'):
-            require(type(union.get(field)) is list and len(union[field]) <= 100
+            shape(type(union.get(field)) is list and len(union[field]) <= 100
                     and all(type(v) is str and re.fullmatch(r'profile-[0-9]{1,30}', v)
                             for v in union[field]))
         unions.append(minimal(union))
