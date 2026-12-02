@@ -2,13 +2,13 @@
  "findings": [
   {
    "file": ".github/workflows/geni-upload.yml",
-   "line": 132,
+   "line": 136,
    "value": "000000000000000000",
    "class": "phone"
   },
   {
    "file": ".github/workflows/geni-upload.yml",
-   "line": 132,
+   "line": 136,
    "value": "profile_id: \"0000000000000000001",
    "class": "structured-id"
   },
@@ -23,6 +23,12 @@
    "line": 195,
    "value": "profile_id: \"9876543210987654321",
    "class": "structured-id"
+  },
+  {
+   "file": "docs/image-release.json",
+   "line": 18,
+   "value": "0699857657",
+   "class": "phone"
   },
   {
    "file": "docs/local-parent-probe.md",
@@ -3645,7 +3651,7 @@
   {
    "file": "tests/test_parent_intent_model.py",
    "line": 110,
-   "value": "profile-\u0661",
+   "value": "profile-١",
    "class": "structured-id"
   },
   {
@@ -4841,12 +4847,6 @@
    "line": 71,
    "value": "profile-1",
    "class": "structured-id"
-  },
-  {
-   "file": "docs/image-release.json",
-   "line": 18,
-   "value": "0699857657",
-   "class": "phone"
   }
  ],
  "allowlist": []

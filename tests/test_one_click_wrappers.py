@@ -29,7 +29,7 @@ MODES = ['plan', 'run', 'details-plan', 'details-repair', 'selftest', 'whoami',
          'contrast', 'guidmap', 'pguid', 'listing-shape']
 
 EXPECTED_PLAN = "github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && ((github.actor == 'reihl' && github.triggering_actor == 'reihl') || (github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct'))"
-EXPECTED_CALLEE = "github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && ((github.actor == 'reihl' && github.triggering_actor == 'reihl') || (github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && inputs.mode == 'plan' && inputs.confirm == '' && inputs.visual_review == false))"
+EXPECTED_CALLEE = "github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && ((github.actor == 'reihl' && github.triggering_actor == 'reihl') || (github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && ((inputs.mode == 'plan' && inputs.confirm == '' && inputs.visual_review == false) || (inputs.mode == 'run' && inputs.confirm == 'YES'))))"
 
 
 def load():
