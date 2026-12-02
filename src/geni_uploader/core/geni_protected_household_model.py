@@ -5,7 +5,7 @@ import re
 
 import geni_uploader.runners.bounded_parent_addition as shared
 from geni_uploader.core.people import exact, require, text
-from geni_uploader.runners.one_time_parent_pilot import merge_clear
+from geni_uploader.runners.one_time_parent_pilot import TransportStop, merge_clear
 
 
 def new_payload(value, *, allow_hebrew_only=False, allow_birth=False):
@@ -179,6 +179,21 @@ def union_check(actual, target, members, accept_omitted):
     return unknown
 
 
+def error_class(exc):
+    """Fixed non-identifying failure class for the STOPPED record."""
+    if type(exc) is TransportStop:
+        result = {'error_type': exc.code}
+        evidence = exc.evidence if type(exc.evidence) is dict else {}
+        for key in ('host', 'status_class'):
+            if type(evidence.get(key)) is str and re.fullmatch(r'[a-z0-9.]{1,40}', evidence[key]):
+                result[key] = evidence[key]
+        status = evidence.get('http_status')
+        if type(status) is int and 100 <= status <= 599:
+            result['http_status'] = status
+        return result
+    return {'error_type': 'unexpected_exception'}
+
+
 def execute(value, io, store, save, clock, *, allow_hebrew_only=False,
             accept_first_child_omission=False, max_entries=4, allow_birth=False):
     c = plan(value, allow_hebrew_only=allow_hebrew_only, max_entries=max_entries, allow_birth=allow_birth)
@@ -271,7 +286,8 @@ def execute(value, io, store, save, clock, *, allow_hebrew_only=False,
             store.receipt(item['marker'], 'final', save(copy.deepcopy(r)))
         now(); r.update(phase='VERIFIED', stage='complete')
         save(copy.deepcopy(r))
-    except Exception:  # noqa: BLE001 - uncertain effect/storage is terminal, no repair
+    except Exception as exc:  # noqa: BLE001 - uncertain effect/storage is terminal, no repair
         r['phase'] = 'STOPPED'
+        r['error'] = error_class(exc)
         save(copy.deepcopy(r))
     return r
