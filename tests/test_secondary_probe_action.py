@@ -1,4 +1,5 @@
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -55,3 +56,17 @@ def test_workflow_is_manual_secondary_only_no_primary_or_refresh():
     assert 'environment: secondary-readonly-evidence' in text
     assert 'github.run_attempt == 1' in text and 'retention-days: 1' in text
     assert 'parent-evidence.age' in text
+
+
+@pytest.mark.parametrize('exc,kind', [
+    (Blocked('probe stopped; request or response unavailable'), 'transport'),
+    (Blocked('probe stopped; redirect refused'), 'transport'),
+    (Blocked('parent creation blocked; review inputs and journal'), 'validation'),
+    (OSError(), 'storage'),
+    (FileNotFoundError('ZZ'), 'storage'),
+    (subprocess.CalledProcessError(1, 'ZZ'), 'encryption'),
+    (ValueError('ZZ'), 'shape'),
+    (RecursionError(), 'shape'),
+])
+def test_stop_line_carries_fixed_class(exc, kind):
+    assert p.failure_class(exc) == kind

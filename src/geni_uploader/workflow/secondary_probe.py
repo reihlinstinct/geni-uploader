@@ -32,14 +32,26 @@ def run(environment):
         os.fsync(stream.fileno())
 
 
+def failure_class(exc):
+    """Fixed non-identifying class for the stop line; never values or text."""
+    if type(exc) is Blocked:
+        return 'transport' if str(exc).startswith('probe stopped;') else 'validation'
+    if isinstance(exc, subprocess.SubprocessError):
+        return 'encryption'
+    if isinstance(exc, OSError):
+        return 'storage'
+    return 'shape'
+
+
 def main():
     try:
         run(os.environ)
         print('secondary read-only collection complete; encrypted artifact only; creation disabled')
         return 0
     except (Blocked, OSError, ValueError, TypeError, KeyError, RecursionError,
-            subprocess.SubprocessError):
-        print('secondary read-only collection stopped; no retry; review protected setup')
+            subprocess.SubprocessError) as exc:
+        print('secondary read-only collection stopped; class=' + failure_class(exc)
+              + '; no retry; review protected setup')
         return 1
 
 
