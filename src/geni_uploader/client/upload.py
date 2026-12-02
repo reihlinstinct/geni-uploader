@@ -868,8 +868,16 @@ def _cmd_plan(args, summary, visual):
                     elif tagged is None:
                         verdict = "UNKNOWN duplicate/completion unconfirmed; listing unavailable"
                     elif recorded_done and not present:
-                        verdict = "BLOCKED recorded done but absent from listing"
-                        summary["checks"]["preconditions"] = "fail"
+                        oid = str(rec.get("object_id") or "")
+                        base = "document" if kind == "documents" else "photo"
+                        if (oid.isascii() and oid.isdigit()
+                                and ("object-id", base, oid) in tagged):
+                            verdict = ("SKIP journal object-id present in "
+                                       "server listing")
+                        else:
+                            verdict = ("BLOCKED recorded done but absent "
+                                       "from listing")
+                            summary["checks"]["preconditions"] = "fail"
                     elif present:
                         verdict = "SKIP already present in server listing"
                     else:
