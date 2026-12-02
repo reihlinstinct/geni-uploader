@@ -302,3 +302,27 @@ def test_evidence_storage_failure_before_proof_blocks_next_send():
     r = m.execute(c, p.IO(v, evidence=fail_after_create), Store(),
                   lambda _: b'ZZ-cipher', lambda: 200)
     assert r['phase'] == 'STOPPED' and len(model.posts) == 1 and v.pending
+
+
+def test_transport_error_class_in_stopped_record():
+    c = plan(); io = ModelIO(c)
+    evidence = {'host': 'www.geni.com', 'error_type': 'response_status',
+                'status_class': '4xx', 'http_status': 401}
+    def fail(node):
+        raise m.TransportStop('response_status', evidence=evidence)
+    io.get_profile = fail
+    saved = []
+    r = m.execute(c, io, Store(), lambda v: saved.append(copy.deepcopy(v)) or b'ZZ-cipher', lambda: 200)
+    assert r['phase'] == 'STOPPED' and r['responses'] == [] and not io.posts
+    assert r['error'] == {'error_type': 'response_status', 'host': 'www.geni.com',
+                          'status_class': '4xx', 'http_status': 401}
+    assert saved[-1]['error'] == r['error']
+
+
+def test_unexpected_error_class_in_stopped_record():
+    c = plan(); io = ModelIO(c)
+    def fail(node):
+        raise RuntimeError('ZZ-synthetic')
+    io.get_profile = fail
+    r = m.execute(c, io, Store(), lambda v: b'ZZ-cipher', lambda: 200)
+    assert r['phase'] == 'STOPPED' and r['error'] == {'error_type': 'unexpected_exception'}
