@@ -37,7 +37,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   upload:
-    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && ((github.actor == 'reihl' && github.triggering_actor == 'reihl') || (github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && inputs.mode == 'plan' && inputs.confirm == '' && inputs.visual_review == false)) }}
+    # Run mode is prepared by the agent but physically cannot start until reihl approves the
+    # geni-upload-write environment deployment (required reviewer: reihl only). Read-only modes
+    # use the unprotected geni-upload-open environment, so plan/selftest stay agent-runnable.
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.run_attempt == 1 && ((github.actor == 'reihl' && github.triggering_actor == 'reihl') || (github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && ((inputs.mode == 'plan' && inputs.confirm == '' && inputs.visual_review == false) || (inputs.mode == 'run' && inputs.confirm == 'YES')))) }}
+    environment: ${{ inputs.mode == 'run' && 'geni-upload-write' || 'geni-upload-open' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
