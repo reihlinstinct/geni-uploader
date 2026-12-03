@@ -45,7 +45,7 @@ def safe_text(value):
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise Blocked('probe stopped; redirect refused')
+        raise Blocked('validation:response_error')
 
 
 def protected_file(path, maximum):
@@ -125,6 +125,10 @@ class ReadOnly:
                 return result
         except Blocked:
             raise
+        except urllib.error.HTTPError:
+            # The server answered 4xx/5xx: a response-class stop, not a network
+            # outage. Fixed literal, no status or body text carried.
+            raise Blocked('validation:response_error') from None
         except (urllib.error.URLError, TimeoutError, OSError, ValueError,
                 http.client.HTTPException) as exc:
             raise Blocked('probe stopped; request or response unavailable') from exc
