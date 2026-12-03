@@ -167,5 +167,6 @@ def test_node_and_package_runner_versions_pinned():
     steps = flow['jobs']['bridge']['steps']; setup = next(x for x in steps if x.get('uses', '').startswith('actions/setup-node@'))
     assert setup['uses'] == 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1'
     assert setup['with']['node-version'] == '22.23.0'
+    assert setup['with']['package-manager-cache'] is False
     install = next(x for x in steps if x.get('name') == 'Install exact reviewed sealed-box dependency')
     assert '10.9.8' in install['run'] and '--ignore-scripts' in install['run']
