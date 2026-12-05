@@ -124,3 +124,9 @@ def test_deceased_never_public_and_must_be_bool():
     for bad in ({'is_alive': None}, {'is_alive': 0}, {'public': True, 'is_alive': False}):
         c = plan(); c['entries'][0]['payload'].update(bad)
         with pytest.raises(Blocked): model.plan(c)
+
+
+def test_deceased_rejected_in_child_mode_of_partner_model():
+    c = fixture.old.plan('child'); c['entries'][0]['payload']['is_alive'] = False
+    with pytest.raises(Blocked): model.plan(c)
+    with pytest.raises(Blocked): primary.core.plan(c)
