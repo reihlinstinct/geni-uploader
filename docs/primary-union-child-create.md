@@ -102,3 +102,7 @@ Official event/date references:
 - https://www.geni.com/platform/developer/help/api?path=event
 - https://www.geni.com/platform/developer/help/api?path=date
 - https://www.geni.com/platform/developer/help/api?path=union/add-child
+
+## Deceased profiles (opt-in, primary models only)
+
+The primary partner and primary union-child models accept `is_alive: false` for new entries. `public` must still be false and `is_alive` must be a bool. The legacy secondary models stay living-only. Created profiles are verified with the same `is_alive` value. No death date or place is accepted here; birth-date rules are unchanged.

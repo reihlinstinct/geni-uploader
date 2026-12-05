@@ -7,18 +7,20 @@ marker = base.marker
 
 
 def plan(value):
-    return base.plan(value, allow_birth=value.get('mode') == 'partner')
+    partner = value.get('mode') == 'partner'
+    return base.plan(value, allow_birth=partner, allow_deceased=partner)
 
 
 def vendor_payload(value):
-    return base.vendor_payload(value, allow_birth=True)
+    return base.vendor_payload(value, allow_birth=True, allow_deceased=True)
 
 
 def profile_check(actual, expected, target, allow_unknown, *, created=False):
     return base.profile_check(actual, expected, target, allow_unknown,
-                              created=created, allow_birth=True)
+                              created=created, allow_birth=True, allow_deceased=True)
 
 
 def execute(value, io, store, save, clock):
+    partner = value.get('mode') == 'partner'
     return base.execute(value, io, store, save, clock,
-                        allow_birth=value.get('mode') == 'partner')
+                        allow_birth=partner, allow_deceased=partner)
