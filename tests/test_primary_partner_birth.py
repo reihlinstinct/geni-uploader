@@ -111,3 +111,16 @@ def test_date_changes_marker_but_no_date_marker_stays_same():
     c = plan(); changed = copy.deepcopy(c)
     changed['entries'][0]['payload']['birth']['date']['day'] = 28
     assert model.marker(c, c['entries'][0]) != model.marker(changed, changed['entries'][0])
+
+
+def test_deceased_only_in_primary_models():
+    c = plan(); c['entries'][0]['payload']['is_alive'] = False
+    with pytest.raises(Blocked): legacy.plan(c)
+    assert model.plan(c)['entries'][0]['payload']['is_alive'] is False
+    assert model.vendor_payload(c['entries'][0]['payload'])['is_alive'] is False
+
+
+def test_deceased_never_public_and_must_be_bool():
+    for bad in ({'is_alive': None}, {'is_alive': 0}, {'public': True, 'is_alive': False}):
+        c = plan(); c['entries'][0]['payload'].update(bad)
+        with pytest.raises(Blocked): model.plan(c)
