@@ -1,7 +1,8 @@
 # Primary profile edit + parent-pair consumer
 
 Engineering preparation plus one intentional manual entry point. This change
-adds no environment, secret, permission, config or token. It adds a deliberate
+adds no environment, secret, config or token, and makes no write, admin
+or repository-level permission change. It adds a deliberate
 workflow_dispatch trigger on the new workflow: dispatching is the only way to
 run the consumer, and every dispatch is gated by the independently protected
 primary-union-child-create environment (required separate human reviewer,
