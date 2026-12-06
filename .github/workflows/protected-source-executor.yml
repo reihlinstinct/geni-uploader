@@ -10,7 +10,7 @@ on:
     secrets:
       PRIMARY_SOURCE_TOKEN: {required: true}
       PRIMARY_SOURCE_BUNDLE: {required: true}
-      PROTECTED_SOURCE_PACKAGE_JSON: {required: true}
+      PROTECTED_SOURCE_PACKAGE_JSON_V2: {required: true}
       FAMILY_TREE_PAT: {required: true}
 permissions:
   contents: read
@@ -44,7 +44,7 @@ jobs:
           SOURCE_CONFIG_SHA256: ${{ inputs.config_sha256 }}
           SOURCE_PLAN_RUN_ID: ${{ inputs.plan_run_id }}
           SOURCE_CONFIRM: ${{ inputs.confirm }}
-          SOURCE_PACKAGE_JSON: ${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON }}
+          SOURCE_PACKAGE_JSON: ${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON_V2 }}
           SOURCE_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
           PRIMARY_SOURCE_TOKEN: ${{ secrets.PRIMARY_SOURCE_TOKEN }}
           PRIMARY_SOURCE_BUNDLE: ${{ secrets.PRIMARY_SOURCE_BUNDLE }}
