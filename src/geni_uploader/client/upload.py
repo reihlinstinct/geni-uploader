@@ -866,7 +866,8 @@ def _cmd_plan(args, summary, visual):
                     extras = [str(x) for x in item.get("also_tag") or []]
                     tags = rec.get("tags")
                     reconcile_ready = (
-                        rec.get("blocked") is True
+                        rec.get("journal_version") == 1
+                        and rec.get("blocked") is True
                         and rec.get("reconcile_readback") is True
                         and rec.get("reason") == "interrupted target/tag"
                         and rec.get("create_intent") is True
@@ -952,6 +953,18 @@ def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
         # Preserve every object ID and operation phase; never clear an intent.
         rec["primary_node"] = node_id
     else:
+        if isinstance(rec, dict) and (
+                rec.get("reconcile_readback") is True
+                or rec.get("blocked") is True
+                or rec.get("create_intent") is True
+                or rec.get("object_id")
+                or rec.get("tags")):
+            # A non-v1 or corrupt record with resume markers must never be
+            # replaced by a fresh record: the old object-id and tag phases
+            # would be lost and /add could be POSTed without the GET-only
+            # tag proof. Fail closed for manual review.
+            raise UncertainWrite(
+                "non-v1 journal record with resume markers; manual review required")
         rec = {"journal_version": 1, "status": "pending", "binding": binding,
                "primary_node": node_id, "object_id": None, "tags": {},
                "also_tagged": [], "also_tag_pending": extras[:]}
