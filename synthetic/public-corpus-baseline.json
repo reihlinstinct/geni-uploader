@@ -2,6 +2,12 @@
  "findings": [
   {
    "file": ".github/workflows/geni-upload.yml",
+   "line": 48,
+   "value": "014046236",
+   "class": "phone"
+  },
+  {
+   "file": ".github/workflows/geni-upload.yml",
    "line": 136,
    "value": "000000000000000000",
    "class": "phone"
@@ -28,6 +34,12 @@
    "file": "docs/image-release.json",
    "line": 18,
    "value": "0699857657",
+   "class": "phone"
+  },
+  {
+   "file": "docs/image-release.json",
+   "line": 20,
+   "value": "014046236",
    "class": "phone"
   },
   {
@@ -976,6 +988,12 @@
    "file": "src/geni_uploader/core/intent.py",
    "line": 17,
    "value": "0123456789",
+   "class": "phone"
+  },
+  {
+   "file": "src/geni_uploader/runners/protected_source_approval.py",
+   "line": 16,
+   "value": "014046236",
    "class": "phone"
   },
   {
@@ -4727,6 +4745,12 @@
    "line": 68,
    "value": "profile-999",
    "class": "structured-id"
+  },
+  {
+   "file": "tests/test_source_details.py",
+   "line": 165,
+   "value": "014046236",
+   "class": "phone"
   },
   {
    "file": "tests/test_source_details_branches.py",
