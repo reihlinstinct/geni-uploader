@@ -352,7 +352,7 @@ def test_runner_happy_path_private_source_primary_transport(tmp_path, monkeypatc
     seen, sealed, vendors, stores = prepare(monkeypatch, c)
     assert p.execute(env, github, clock=lambda: 200)
     assert env == before and all(method == 'GET' for method, _ in seen)
-    v, model, calls = vendors[0]
+    v, model, _calls = vendors[0]
     assert not v.pending and [kind for kind, *_ in model.posts] == ['update', 'parent', 'parent']
     assert stores[0].events == ['before', 'consume', 'ack', 'final'] * 3
     final = json.loads(sealed[-1])

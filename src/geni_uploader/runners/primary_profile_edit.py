@@ -22,6 +22,8 @@ from geni_uploader.runners.geni_union_child_create import (
 )
 from geni_uploader.runners.protected_family_additions import (
     IO as BaseIO,
+)
+from geni_uploader.runners.protected_family_additions import (
     Store,
     setup_failure,
 )
