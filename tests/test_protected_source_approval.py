@@ -175,7 +175,7 @@ def test_workflow_gate_and_original_route_unchanged():
     for gate in ['environment: father-create', 'github.sha == inputs.executor_sha',
                  'github.run_attempt == 1', "github.actor == 'reihlinstinct'",
                  "github.triggering_actor == 'reihlinstinct'", 'UPLOAD_SOURCES',
-                 'PROTECTED_SOURCE_PACKAGE_JSON', 'persist-credentials: false',
+                 'PROTECTED_SOURCE_PACKAGE_JSON_V2', 'persist-credentials: false',
                  'retention-days: 1', 'if: always()']:
         assert gate in s
     assert 'workflow_dispatch:' not in s and 'workflow_call:' in s
@@ -240,7 +240,7 @@ def check_workflow_contract(workflow):
     for name, value in workflow['jobs'].items():
         if 'secrets.' in json.dumps(value): assert name == 'source' and value['environment'] == 'father-create'
     step = next(x for x in job['steps'] if 'SOURCE_PACKAGE_JSON' in x.get('env', {}))
-    assert step['env']['SOURCE_PACKAGE_JSON'] == '${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON }}'
+    assert step['env']['SOURCE_PACKAGE_JSON'] == '${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON_V2 }}'
     assert step['env']['SOURCE_TREE_PAT'] == '${{ secrets.FAMILY_TREE_PAT }}'
     assert step['env']['PRIMARY_SOURCE_TOKEN'] == '${{ secrets.PRIMARY_SOURCE_TOKEN }}'
     assert step['env']['PRIMARY_SOURCE_BUNDLE'] == '${{ secrets.PRIMARY_SOURCE_BUNDLE }}'
@@ -376,7 +376,7 @@ def test_reusable_exact_contract_and_no_other_caller():
     assert normalize_expression(job['if']) == normalize_expression(RUN_GATE)
     assert job['secrets'] == {'PRIMARY_SOURCE_TOKEN': '${{ secrets.GENI_ACCESS_TOKEN }}',
         'PRIMARY_SOURCE_BUNDLE': '${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}',
-        'PROTECTED_SOURCE_PACKAGE_JSON': '${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON }}',
+        'PROTECTED_SOURCE_PACKAGE_JSON_V2': '${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON_V2 }}',
         'FAMILY_TREE_PAT': '${{ secrets.FAMILY_TREE_PAT }}'}
     flow = workflow_fixture(); on = flow.get('on', flow.get(True))
     assert set(on) == {'workflow_call'}

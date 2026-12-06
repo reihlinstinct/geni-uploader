@@ -63,7 +63,7 @@ owner authority and the human deployment approval.
 SOURCE_EXECUTOR_SHA and SOURCE_CONFIG_SHA256 bind exact code/package.
 SOURCE_MODE is plan or run; SOURCE_CONFIRM is PLAN_SOURCES or UPLOAD_SOURCES.
 SOURCE_PLAN_RUN_ID is empty for plan and the reviewed prior plan ID for run.
-SOURCE_PACKAGE_JSON comes from PROTECTED_SOURCE_PACKAGE_JSON. SOURCE_TREE_PAT
+SOURCE_PACKAGE_JSON comes from PROTECTED_SOURCE_PACKAGE_JSON_V2. SOURCE_TREE_PAT
 and GENI_ACCESS_TOKEN fill temporary read-only token mounts. SOURCE_TEMP is a
 new absolute runner directory. GITHUB_TOKEN reads only current/prior run and
 environment protection metadata. Workflow-provided GITHUB_REPOSITORY,
@@ -72,7 +72,7 @@ GITHUB_RUN_ATTEMPT, GITHUB_SHA and GITHUB_RUN_ID are independently checked.
 
 ## Secret custody and runtime setup gate
 
-Before any dispatch, the operator must verify PROTECTED_SOURCE_PACKAGE_JSON,
+Before any dispatch, the operator must verify PROTECTED_SOURCE_PACKAGE_JSON_V2,
 FAMILY_TREE_PAT and GENI_ACCESS_TOKEN exist in father-create environment
 secrets, not rely on repository-level fallback. GitHub expressions do not
 expose a secret's scope, so this is an explicit pre-dispatch setup check,
@@ -231,3 +231,5 @@ therefore does not prove a custody-only policy; it means only that the required
 reviewed policy did not match. The final custody and live owner check still runs
 only after every readiness subgate passes. No reconnect, retry or bypass follows
 from a failed marker.
+
+The package secret is named PROTECTED_SOURCE_PACKAGE_JSON_V2. The earlier name may exist as a stale environment secret in father-create, which would override the repository value with different content and fail the digest check before any source access. A fresh name has no environment copy to shadow it.
