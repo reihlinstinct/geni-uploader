@@ -225,7 +225,7 @@ def test_age_child_path_only_and_fixed_public_output(monkeypatch, capsys):
 def test_workflow_no_write_or_plaintext_artifact_steps():
     root = Path(__file__).resolve().parents[1]; flow = yaml.safe_load((root / p.WORKFLOW).read_text())
     assert set(flow['jobs']) == {'source'}; job = flow['jobs']['source']
-    assert job['environment'] == 'father-create' and 'github.run_attempt == 1' in job['if']
+    assert job['environment'] == 'geni-readonly' and 'github.run_attempt == 1' in job['if']
     assert "inputs.confirm == 'READ_ONLY_SOURCE_RECONCILE'" in job['if']
     env = next(x['env'] for x in job['steps'] if x.get('name') == 'GET-only source reconciliation')
     assert env['GENI_ACCESS_TOKEN'] == '${{ secrets.GENI_ACCESS_TOKEN }}'

@@ -3,8 +3,10 @@
 Separate manual workflow, never a create mode or fallback. Requires the reviewed
 #510 diagnostics dependency. New workflow merge is held for explicit owner
 approval in addition to independent review, exact-head CI and the normal signed
-merge. No dispatch follows from merge. A fresh exact config/executor approval and
-protected father-create human approval are required for every diagnostic run.
+merge. No dispatch follows from merge. A fresh exact config/executor approval is required for every diagnostic run.
+GET-only workflows run in the geni-readonly environment with no required
+reviewers: read-only runs are self-approved under the owner's standing rule
+(2026-12-06). father-create remains the human-approved gate for every write.
 
 Closed config: schema=1, mode=get_only_diagnostic, data_repo, data_sha, data_path,
 owner, expect_name, recipient, allow_unknown_merge and expires_at. Config bytes
