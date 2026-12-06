@@ -852,9 +852,29 @@ def _cmd_plan(args, summary, visual):
                         rec = {"blocked": True}
                     if not isinstance(rec, dict):
                         rec = {"blocked": True}
-                    present = tagged is not None and anchor(item, kind) in tagged
+                    base = "document" if kind == "documents" else "photo"
+                    oid = str(rec.get("object_id") or "")
+                    object_anchor = (("object-id", base, oid)
+                                     if oid.isascii() and oid.isdigit() else None)
+                    # Title anchors can miss a server-normalized title; the
+                    # journal's object-id is the durable presence proof.
+                    present = tagged is not None and (
+                        anchor(item, kind) in tagged
+                        or (object_anchor is not None and object_anchor in tagged))
                     recorded_done = (rec.get("status") in ("uploaded", "resolved")
                                      or key in state.get("uploaded", []))
+                    extras = [str(x) for x in item.get("also_tag") or []]
+                    tags = rec.get("tags")
+                    reconcile_ready = (
+                        rec.get("blocked") is True
+                        and rec.get("reconcile_readback") is True
+                        and rec.get("reason") == "interrupted target/tag"
+                        and rec.get("create_intent") is True
+                        and object_anchor is not None
+                        and isinstance(tags, dict) and pid in tags
+                        and all(t in [pid] + extras and isinstance(tag, dict)
+                                and tag.get("phase") in ("acknowledged", "verified")
+                                for t, tag in tags.items()))
                     blocked = (rec.get("status") not in
                                (None, "not_found", "uploaded", "resolved")
                                or (key in state.get("uncertain", [])
@@ -863,8 +883,14 @@ def _cmd_plan(args, summary, visual):
                                or rec.get("blocked") or (rec.get("create_intent")
                                                           and not recorded_done))
                     if blocked:
-                        verdict = "BLOCKED journal/status requires review"
-                        summary["checks"]["preconditions"] = "fail"
+                        if reconcile_ready and present:
+                            # Run mode re-proves every tag GET-only before any
+                            # mutation; the plan only confirms the shape + object.
+                            verdict = ("RESUME reconcile-marked journal; object-id "
+                                       "present in listing")
+                        else:
+                            verdict = "BLOCKED journal/status requires review"
+                            summary["checks"]["preconditions"] = "fail"
                     elif tagged is None:
                         verdict = "UNKNOWN duplicate/completion unconfirmed; listing unavailable"
                     elif recorded_done and not present:
