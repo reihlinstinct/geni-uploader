@@ -171,7 +171,7 @@ def test_workflow_gate_and_original_route_unchanged():
     # step now also receives GENI_ACCESS_TOKEN for the live owner binding on the
     # upload-ready path. #872 updates only the qualified image pin; gate/routes unchanged.
         # 2026-12-06: pin bumped to the object-id plan/resume image; gate/routes unchanged.
-    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == 'a285077e6b9f80197bb78eff598d4042c8a5821d6e0a1323dc9dc223a5d7c19d'
+    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == 'dbcbe904d3e5608b105529c1ad5cea5dbefe537e3a224ce3808e53f4db9e498b'
     s = (root / '.github/workflows/protected-source-executor.yml').read_text()
     for gate in ['environment: father-create', 'github.sha == inputs.executor_sha',
                  'github.run_attempt == 1', "github.actor == 'reihlinstinct'",

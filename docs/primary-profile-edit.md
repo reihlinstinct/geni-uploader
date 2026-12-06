@@ -1,7 +1,8 @@
 # Primary profile edit + parent-pair consumer
 
-Engineering preparation only. This change adds no environment, secret, permission,
-config, token or dispatch. Existing primary household, union child and source
+Engineering preparation only. This change adds no environment, secret, config,
+token or dispatch, and makes no write, admin or repository-level permission
+change. Existing primary household, union child and source
 consumers remain unchanged. There is no correction, move, delete, merge,
 surname-edit, source upload or credential refresh path.
 
