@@ -5,14 +5,11 @@ account profile ID, target GUID, expected served profile ID and exact name,
 1-5 approved URL/title/description-SHA256 identities, age recipient and expiry.
 No names, IDs or source URLs appear in public workflow inputs or logs.
 
-A manual geni-readonly workflow binds the exact master executor SHA and config
+A manual father-create workflow binds the exact master executor SHA and config
 hash, fixed automation actor, first attempt and READ_ONLY_SOURCE_RECONCILE.
-Validate run metadata and master/no-bypass protection. The geni-readonly
-environment has no required reviewers: read-only runs are self-approved under
-the owner's standing rule (2026-12-06); father-create remains the human-approved
-gate for every write. Do not change protections or existing secrets. Source
-token is the repository GENI_ACCESS_TOKEN secret; config is
-SOURCE_RECONCILE_JSON. No repository source clones.
+Validate run metadata and existing human reviewer/master/no-bypass protection.
+Do not change protections or existing secrets. Source token is the environment
+GENI_ACCESS_TOKEN; config is SOURCE_RECONCILE_JSON. No repository source clones.
 
 Read account identity, target identity via GUID, then the target document list
 and account uploaded-documents list. The account list is needed because a lost
