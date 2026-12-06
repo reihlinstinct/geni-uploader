@@ -133,7 +133,7 @@ def test_expiry_before_network_and_bad_run_before_encryption(monkeypatch):
 def test_workflow_separate_protected_secondary_exact_pins():
     s = Path('.github/workflows/pilot-get-diagnostics.yml').read_text()
     assert 'workflow_dispatch:' in s and 'pull_request:' not in s
-    assert 'environment: geni-readonly' in s and 'github.run_attempt == 1' in s
+    assert 'environment: father-create' in s and 'github.run_attempt == 1' in s
     assert 'github.sha == inputs.executor_sha' in s
     assert 'secrets.PILOT_GET_DIAGNOSTIC_JSON' in s
     assert 'secrets.ONE_TIME_PARENT_PILOT_JSON' not in s
@@ -381,7 +381,7 @@ def test_reconcile_workflow_has_no_writer_and_fixed_mode():
     assert 'DIAGNOSTIC_MODE: get_only_reconcile' in s
     assert 'secrets.PILOT_GET_RECONCILE_JSON' in s
     assert 'PILOT_PRIVATE_EVIDENCE_WRITER' not in s
-    assert 'environment: geni-readonly' in s and 'github.run_attempt == 1' in s
+    assert 'environment: father-create' in s and 'github.run_attempt == 1' in s
     assert 'contents: read' in s and 'contents: write' not in s
     assert 'github.sha == inputs.executor_sha' in s
 
@@ -474,7 +474,7 @@ def test_verify_workflow_fixed_mode_separate_secret_and_no_writer():
     s = Path('.github/workflows/pilot-get-verify.yml').read_text()
     assert 'DIAGNOSTIC_MODE: get_only_verify' in s
     assert 'secrets.PILOT_GET_VERIFY_JSON' in s
-    assert 'READ_ONLY_NO_CREATE' in s and 'environment: geni-readonly' in s
+    assert 'READ_ONLY_NO_CREATE' in s and 'environment: father-create' in s
     assert 'PILOT_PRIVATE_EVIDENCE_WRITER' not in s
     assert 'contents: read' in s and 'github.run_attempt == 1' in s
 
