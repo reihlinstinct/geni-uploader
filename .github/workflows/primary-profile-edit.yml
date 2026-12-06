@@ -1,0 +1,73 @@
+name: Primary profile edits + parent pairs (protected, exact package)
+run-name: 'primary-profile-edit:${{ inputs.config_sha256 }}:${{ inputs.executor_sha }}'
+on:
+  workflow_dispatch:
+    inputs:
+      executor_sha:
+        description: Exact reviewed executor commit matching master
+        required: true
+        type: string
+      config_sha256:
+        description: Exact separately approved private profile edit config SHA256
+        required: true
+        type: string
+      debug:
+        description: Required encrypted structural diagnostics
+        required: true
+        default: true
+        type: boolean
+      confirm:
+        description: EDIT_APPROVED_PRIMARY_PROFILE_EDITS
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: one-time-parent-pilot
+  cancel-in-progress: false
+jobs:
+  source:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.debug == true && inputs.confirm == 'EDIT_APPROVED_PRIMARY_PROFILE_EDITS' }}
+    environment: primary-union-child-create
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Install reviewed age release
+        env:
+          AGE_VERSION: v1.3.2
+          AGE_SHA256: cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz" -o "$RUNNER_TEMP/age.tgz"
+          echo "${AGE_SHA256}  $RUNNER_TEMP/age.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/age.tgz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
+      - name: Exact approved primary profile edits
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PRIMARY_EDIT_DEBUG: ${{ inputs.debug && '1' || '0' }}
+          PRIMARY_EDIT_TREE_PAT: ${{ secrets.PILOT_PRIVATE_EVIDENCE_WRITER }}
+          PRIMARY_EDIT_EXECUTOR_SHA: ${{ inputs.executor_sha }}
+          PRIMARY_EDIT_CONFIG_SHA256: ${{ inputs.config_sha256 }}
+          PRIMARY_EDIT_CONFIRM: ${{ inputs.confirm }}
+          PRIMARY_EDIT_CONFIG_JSON: ${{ secrets.PRIMARY_PROFILE_EDIT_JSON }}
+          GENI_OAUTH_REFRESH_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
+          GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
+          PRIMARY_EDIT_OUTPUT_DIR: ${{ runner.temp }}/primary-profile-edit
+        run: |
+          set +x
+          umask 077
+          PYTHONPATH=src python3 -m geni_uploader.runners.primary_profile_edit
+      - name: Preserve encrypted profile edit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: primary-profile-edit-evidence
+          path: ${{ runner.temp }}/primary-profile-edit/*.age
+          if-no-files-found: ignore
+          retention-days: 1

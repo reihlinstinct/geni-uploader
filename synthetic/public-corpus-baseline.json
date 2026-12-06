@@ -4081,6 +4081,96 @@
    "class": "structured-id"
   },
   {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 23,
+   "value": "profile-99101",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 24,
+   "value": "profile-99102",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 25,
+   "value": "profile-99103",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 26,
+   "value": "profile-99104",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 27,
+   "value": "profile-99110",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 28,
+   "value": "union-99101",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 101,
+   "value": "union-99999",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 110,
+   "value": "profile-99999",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 129,
+   "value": "profile-9920",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 132,
+   "value": "union-99201",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 182,
+   "value": "union-99201",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 214,
+   "value": "profile-99999",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 223,
+   "value": "profile-99302",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 223,
+   "value": "union-99301",
+   "class": "structured-id"
+  },
+  {
+   "file": "tests/test_primary_profile_edit.py",
+   "line": 225,
+   "value": "union-99401",
+   "class": "structured-id"
+  },
+  {
    "file": "tests/test_profile_create_docs.py",
    "line": 46,
    "value": "union-1",
