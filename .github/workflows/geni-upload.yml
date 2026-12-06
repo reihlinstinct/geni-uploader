@@ -45,7 +45,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      IMAGE: ghcr.io/reihlinstinct/geni-uploader@sha256:654ad55ccc6d51bcaad8c372cec695573859d94c222bd6c7d248f6c31e2b72ce
+      IMAGE: ghcr.io/reihlinstinct/geni-uploader@sha256:f69cfb014046236cdec9a2f659648523490be67369d495a0d3d5a8408d06afc3
       SOURCE_DETAILS_IMAGE_READY: "yes"
       PLAN_SUMMARY_IMAGE_READY: "yes"
       VISUAL_PLAN_IMAGE_READY: "no"
