@@ -1,9 +1,17 @@
 # Primary profile edit + parent-pair consumer
 
-Engineering preparation only. This change adds no environment, secret, permission,
-config, token or dispatch. Existing primary household, union child and source
-consumers remain unchanged. There is no correction, move, delete, merge,
-surname-edit, source upload or credential refresh path.
+Engineering preparation plus one intentional manual entry point. This change
+adds no environment, secret, permission, config or token. It adds a deliberate
+workflow_dispatch trigger on the new workflow: dispatching is the only way to
+run the consumer, and every dispatch is gated by the independently protected
+primary-union-child-create environment (required separate human reviewer,
+self-review prevention, no admin bypass, master-only deployment policy), by
+exact master SHA and expected-actor first-attempt checks in the job condition,
+by the exact config and private source hashes, and by the immutable consume
+latch that makes each approved package single-use. Merging this change never
+runs it. Existing primary household, union child and source consumers remain
+unchanged. There is no correction, move, delete, merge, surname-edit, source
+upload or credential refresh path.
 
 The new workflow is `.github/workflows/primary-profile-edit.yml`, backed by
 `geni_uploader.runners.primary_profile_edit`. It reuses the independently
