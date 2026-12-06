@@ -866,7 +866,7 @@ def _cmd_plan(args, summary, visual):
                     extras = [str(x) for x in item.get("also_tag") or []]
                     tags = rec.get("tags")
                     reconcile_ready = (
-                        rec.get("journal_version") == 1
+                        _journal_is_v1(rec)
                         and rec.get("blocked") is True
                         and rec.get("reconcile_readback") is True
                         and rec.get("reason") == "interrupted target/tag"
@@ -929,6 +929,12 @@ def _cmd_plan(args, summary, visual):
     return 0 if ready else 1
 
 
+def _journal_is_v1(rec):
+    # YAML true loads as Python True and True == 1: only an int counts as v1.
+    v = rec.get("journal_version") if isinstance(rec, dict) else None
+    return type(v) is int and v == 1
+
+
 def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
                    token, key, state, state_path, status, manifest_path,
                    log, sync_repo, targets_by_pid):
@@ -945,7 +951,7 @@ def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
         {"payload": data, "primary": pid, "extras": extras},
         sort_keys=True).encode()).hexdigest()
     rec = status["items"].get(key)
-    if rec and rec.get("journal_version") == 1:
+    if rec and _journal_is_v1(rec):
         if (rec.get("binding") != binding
                 or profile_node_number(rec.get("primary_node")) != node_id):
             raise ApiError("pending source/target precondition changed; manual review required")
@@ -1118,7 +1124,7 @@ def process_target(t, token, state, state_path, status, manifest_path,
             pending = state.get("pending", {}).get(key)
             if pending:
                 status["items"][key] = pending
-            if status["items"].get(key, {}).get("journal_version") == 1:
+            if _journal_is_v1(status["items"].get(key, {})):
                 durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
                                token, key, state, state_path, status, manifest_path,
                                log, sync_repo, targets_by_pid or {})

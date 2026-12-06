@@ -48,7 +48,7 @@ def test_unsafe_records_never_reconcile(tmp_path, change):
     assert rec['blocked']
 
 
-@pytest.mark.parametrize('downgrade', ['missing', 'zero', 'two'])
+@pytest.mark.parametrize('downgrade', ['missing', 'zero', 'two', 'true'])
 def test_non_v1_reconcile_record_fails_closed_never_replaced(tmp_path, downgrade):
     """A non-v1/corrupt journal record with resume markers must not be replaced
     by a fresh v1 record: the object-id and tag phases would be lost and /add
@@ -59,8 +59,11 @@ def test_non_v1_reconcile_record_fails_closed_never_replaced(tmp_path, downgrade
         rec.pop('journal_version', None)
     elif downgrade == 'zero':
         rec['journal_version'] = 0
-    else:
+    elif downgrade == 'two':
         rec['journal_version'] = 2
+    else:
+        # YAML true loads as Python True and True == 1: only an int is v1.
+        rec['journal_version'] = True
     before = copy.deepcopy(rec)
     with patch.object(g, 'execute') as call, pytest.raises(g.UncertainWrite):
         run({'uploaded': []}, status)

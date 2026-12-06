@@ -62,6 +62,13 @@ def test_recorded_name_fallback_keeps_strict_identity_guard():
       'reconcile_readback': True, 'create_intent': True, 'object_id': '555',
       'tags': {'991234567890': {'node': '991234567890', 'phase': 'acknowledged'}}},
      False, 'BLOCKED journal'),
+    # YAML true loads as Python True and True == 1: only an int is v1 (Pally #926).
+    ([('object-id', 'document', '555')],
+     {'journal_version': True, 'status': 'uncertain', 'blocked': True,
+      'reason': 'interrupted target/tag',
+      'reconcile_readback': True, 'create_intent': True, 'object_id': '555',
+      'tags': {'991234567890': {'node': '991234567890', 'phase': 'acknowledged'}}},
+     False, 'BLOCKED journal'),
     ([],
      {'journal_version': 1, 'status': 'uncertain', 'blocked': True,
       'reason': 'interrupted target/tag',
