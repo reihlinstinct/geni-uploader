@@ -4,7 +4,7 @@ import json
 import os
 from pathlib import Path
 
-VERDICTS = {'new', 'skip', 'blocked', 'unknown'}
+VERDICTS = {'new', 'skip', 'blocked', 'unknown', 'resume'}
 
 
 def new():

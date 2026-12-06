@@ -13,7 +13,7 @@ from pathlib import Path
 from geni_uploader.presentation import plan_report
 from geni_uploader.runners import custody_preflight as custody
 
-IMAGE = 'ghcr.io/reihlinstinct/geni-uploader@sha256:654ad55ccc6d51bcaad8c372cec695573859d94c222bd6c7d248f6c31e2b72ce'
+IMAGE = 'ghcr.io/reihlinstinct/geni-uploader@sha256:f69cfb014046236cdec9a2f659648523490be67369d495a0d3d5a8408d06afc3'
 REPO = 'reihlinstinct/geni-uploader'
 WORKFLOW = '.github/workflows/protected-source-approval.yml'
 
