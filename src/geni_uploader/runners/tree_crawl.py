@@ -32,6 +32,32 @@ RESPONSE_CAP = 512 * 1024
 TOTAL_CAP = 96 * 1024 * 1024
 
 
+EVIDENCE_INTS = ('http_status', 'geni_rate_limit', 'geni_rate_remaining', 'geni_rate_window',
+                 'retry_after_seconds', 'body_bytes_observed')
+EVIDENCE_ENUMS = {
+    'body_media': ('application/json', 'text/html', 'text/plain', 'other', 'absent'),
+    'geni_rate_limit_state': ('absent', 'numeric', 'invalid'),
+    'geni_rate_remaining_state': ('absent', 'numeric', 'invalid'),
+    'geni_rate_window_state': ('absent', 'numeric', 'invalid'),
+    'retry_after_state': ('absent', 'numeric', 'other'),
+    'body_parse': ('read_error', 'over_cap', 'empty', 'invalid_json', 'json'),
+    'error_shape': ('object', 'other', 'absent', 'non_object'),
+}
+EVIDENCE_BOOLS = ('request_id_present', 'body_over_cap')
+
+
+def safe_evidence(raw):
+    """Strict allowlist: small integers, booleans and fixed enumerations only. Vendor-supplied free
+    text (error type/message) is never copied, even redacted."""
+    out = {}
+    if type(raw) is not dict:
+        return out
+    for key, value in raw.items():
+        if key in EVIDENCE_INTS and type(value) is int and 0 <= value <= 10**10 or key in EVIDENCE_BOOLS and type(value) is bool or key in EVIDENCE_ENUMS and type(value) is str and value in EVIDENCE_ENUMS[key]:
+            out[key] = value
+    return out
+
+
 def pack_ids(ids):
     """Compact private resume list: sorted numeric ids, delta encoded, zlib, base64."""
     nums = sorted({int(node(i, 'profile').split('-')[1]) for i in ids})
@@ -152,7 +178,7 @@ def crawl(value, client, save, clock):
                                       TypeError, KeyError, AttributeError) else 'other')
         if isinstance(exc, TransportStop):
             # Sanitised structural diagnostics from the vendor client; encrypted record only.
-            report.update(transport_code=exc.code, transport_evidence=dict(exc.evidence))
+            report.update(transport_code=exc.code, transport_evidence=safe_evidence(exc.evidence))
     # Resume state is private: encrypted record only, never printed.
     report.update(family_reads=reads, frontier=list(queue), expanded=expanded, state_done_z=pack_ids(
         known - set(queue)) if known - set(queue) else '')

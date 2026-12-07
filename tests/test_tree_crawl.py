@@ -179,3 +179,31 @@ def test_unpack_ids_fails_closed_on_truncated_trailing_or_oversize_stream():
     huge = zlib.compress(b'1 ' * (3 * 1024 * 1024), 9)
     with pytest.raises(Blocked):
         t.unpack_ids(base64.b64encode(huge).decode())
+
+
+def test_safe_evidence_is_a_strict_allowlist_and_drops_vendor_text():
+    raw = {'http_status': 429, 'geni_rate_remaining': 3, 'geni_rate_remaining_state': 'numeric',
+           'body_parse': 'json', 'error_shape': 'object', 'request_id_present': True,
+           'geni_error_message': 'ZZ-vendor-text', 'geni_error_type': 'ZZ-type',
+           'body_media': 'ZZ-unlisted', 'retry_after_seconds': '30', 'extra': {'a': 1},
+           'http_status_flag': True}
+    assert t.safe_evidence(raw) == {'http_status': 429, 'geni_rate_remaining': 3,
+                                    'geni_rate_remaining_state': 'numeric', 'body_parse': 'json',
+                                    'error_shape': 'object', 'request_id_present': True}
+    assert t.safe_evidence(None) == {}
+    assert t.safe_evidence({'http_status': True, 'body_over_cap': 1}) == {}
+
+
+def test_final_record_never_carries_vendor_text():
+    saved = []
+
+    class C:
+        def allow(self, route):
+            pass
+
+        def request(self, method, route):
+            raise t.TransportStop('response_status', evidence={
+                'http_status': 401, 'geni_error_message': 'ZZ-vendor-text', 'geni_error_type': 'ZZ'})
+    t.crawl(cfg(), C(), saved.append, lambda: 0)
+    assert 'ZZ' not in repr(saved[-1]).replace('ZZ Owner', '')
+    assert saved[-1]['transport_evidence'] == {'http_status': 401}
