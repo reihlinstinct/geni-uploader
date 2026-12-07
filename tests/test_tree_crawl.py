@@ -150,3 +150,18 @@ def test_real_entrypoint(tmp_path, monkeypatch):
     assert t.run(env)
     assert len(list((tmp_path / 'out').glob('*.age'))) == 6  # 2 owner, 3 family, 1 final
     assert t.decode(saved[-1])['phase'] == 'CRAWL_BUDGET_REACHED'
+
+
+def test_transport_stop_evidence_is_recorded_in_final_record():
+    saved = []
+
+    class C:
+        def allow(self, route):
+            pass
+
+        def request(self, method, route):
+            raise t.TransportStop('response_status', evidence={'http_status': 401})
+    r = t.crawl(cfg(), C(), saved.append, lambda: 0)
+    assert r['transport_code'] == 'response_status'
+    assert r['transport_evidence'] == {'http_status': 401}
+    assert saved[-1]['record'] == 'final' and saved[-1]['transport_evidence']['http_status'] == 401

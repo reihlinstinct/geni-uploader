@@ -11,7 +11,14 @@ from pathlib import Path
 from geni_uploader.client.probe import encrypt
 from geni_uploader.core.people import Blocked, exact, require
 from geni_uploader.runners.bounded_tree_snapshot import body, identity, node
-from geni_uploader.runners.one_time_parent_pilot import FIELDS, HTTPS, canonical, decode, sha
+from geni_uploader.runners.one_time_parent_pilot import (
+    FIELDS,
+    HTTPS,
+    TransportStop,
+    canonical,
+    decode,
+    sha,
+)
 
 PACING = 15
 MAX_READS = 1400
@@ -140,6 +147,9 @@ def crawl(value, client, save, clock):
         report.update(phase='STOPPED', failure='transport_schema_storage_or_expiry',
                       exception_type=type(exc).__name__ if type(exc) in (Blocked, OSError, ValueError,
                                       TypeError, KeyError, AttributeError) else 'other')
+        if isinstance(exc, TransportStop):
+            # Sanitised structural diagnostics from the vendor client; encrypted record only.
+            report.update(transport_code=exc.code, transport_evidence=dict(exc.evidence))
     # Resume state is private: encrypted record only, never printed.
     report.update(family_reads=reads, frontier=list(queue), expanded=expanded, state_done_z=pack_ids(
         known - set(queue)) if known - set(queue) else '')
