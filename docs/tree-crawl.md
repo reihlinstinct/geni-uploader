@@ -1,7 +1,7 @@
 # Tree crawl (read-only)
 
 GET-only breadth-first walk of the owner's tree through Geni's immediate-family
-route, for a private repository to import. Same protected environment, actor,
+route, for a private repository to import. Own protected environment tree-crawl-read (required reviewer), actor,
 attempt-1 and manual deployment approval gates as the bounded tree snapshot. No
 vendor write, create, invitation, deletion, token refresh, retry or repository
 mutation. Issue #929.
@@ -40,4 +40,4 @@ CRAWL_CONFIG_JSON holds the private exact config (schema, owner, expect_name,
 recipient, expires_at, max_family_reads, seeds, done_z); CRAWL_CONFIG_SHA256
 pins its bytes. CRAWL_EXECUTOR_SHA must match the execution commit. CRAWL_CONFIRM
 must be READ_ONLY_TREE_CRAWL. CRAWL_OUTPUT_DIR must be an absolute new
-directory. GENI_SECONDARY_ACCESS_TOKEN is the isolated read credential.
+directory. GENI_ACCESS_TOKEN is the owner's read credential, stored only in the protected tree-crawl-read environment (required reviewer, master only); no refresh secret is passed, so an expired token stops the run.

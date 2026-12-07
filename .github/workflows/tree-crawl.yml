@@ -22,7 +22,7 @@ concurrency:
 jobs:
   pilot:
     if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.confirm == 'READ_ONLY_TREE_CRAWL' }}
-    environment: secondary-readonly-evidence
+    environment: tree-crawl-read
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     steps:
@@ -43,7 +43,7 @@ jobs:
       - name: GET-only tree crawl
         env:
           CRAWL_CONFIG_JSON: ${{ secrets.TREE_CRAWL_CONFIG_JSON }}
-          GENI_SECONDARY_ACCESS_TOKEN: ${{ secrets.GENI_SECONDARY_ACCESS_TOKEN }}
+          GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
           CRAWL_EXECUTOR_SHA: ${{ inputs.executor_sha }}
           CRAWL_CONFIG_SHA256: ${{ inputs.config_sha256 }}
           CRAWL_CONFIRM: ${{ inputs.confirm }}

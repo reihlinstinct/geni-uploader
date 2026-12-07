@@ -176,7 +176,7 @@ def run(env):
             f.flush()
             os.fsync(f.fileno())
         count += 1
-    return crawl(c, Vendor(env.get('GENI_SECONDARY_ACCESS_TOKEN', ''), c), save,
+    return crawl(c, Vendor(env.get('GENI_ACCESS_TOKEN', ''), c), save,
                  time.time)['phase'] in ('CRAWL_BUDGET_REACHED', 'CRAWL_QUEUE_EMPTY')
 
 

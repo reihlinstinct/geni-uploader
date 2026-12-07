@@ -131,7 +131,7 @@ def test_real_entrypoint(tmp_path, monkeypatch):
            'GITHUB_ACTOR': 'reihlinstinct', 'GITHUB_TRIGGERING_ACTOR': 'reihlinstinct',
            'CRAWL_CONFIG_JSON': raw.decode(), 'CRAWL_CONFIG_SHA256': t.sha(raw), 'CRAWL_EXECUTOR_SHA': 'a' * 40,
            'GITHUB_SHA': 'a' * 40, 'GITHUB_RUN_ID': '990001', 'CRAWL_OUTPUT_DIR': str(tmp_path / 'out'),
-           'GENI_SECONDARY_ACCESS_TOKEN': 'ZZ-token-123'}
+           'GENI_ACCESS_TOKEN': 'ZZ-token-123'}
     monkeypatch.setattr(t.time, 'time', lambda: 200)
     monkeypatch.setattr(t, 'encrypt', lambda _, raw: saved.append(raw) or b'ZZ-cipher')
     monkeypatch.setattr(t, 'Vendor', lambda *_: Client())
