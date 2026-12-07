@@ -163,6 +163,9 @@ ENV_DOCS = {
     'SNAPSHOT_CONFIRM': ['docs/bounded-tree-snapshot.md'],
     'SNAPSHOT_EXECUTOR_SHA': ['docs/bounded-tree-snapshot.md'],
     'SNAPSHOT_OUTPUT_DIR': ['docs/bounded-tree-snapshot.md'],
+    **{name: ['docs/tree-crawl.md'] for name in (
+        'CRAWL_CONFIG_JSON', 'CRAWL_CONFIG_SHA256', 'CRAWL_EXECUTOR_SHA', 'CRAWL_CONFIRM',
+        'CRAWL_OUTPUT_DIR')},
     'BASELINE_CONFIG_JSON': ['docs/read-only-relative-baseline.md'],
     'BASELINE_CONFIG_SHA256': ['docs/read-only-relative-baseline.md'],
     'BASELINE_CONFIRM': ['docs/read-only-relative-baseline.md'],
