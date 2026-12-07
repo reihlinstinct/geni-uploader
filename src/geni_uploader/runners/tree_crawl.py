@@ -111,7 +111,8 @@ def crawl(value, client, save, clock):
         require(size <= RESPONSE_CAP)
         total += size
         require(total <= TOTAL_CAP)
-        save({'schema': 1, 'record': 'response', 'kind': kind, 'target': target, 'value': actual})
+        save({'schema': 1, 'record': 'response', 'kind': kind, 'target': target, 'value': actual,
+              'rate': dict(getattr(client, 'rate', None) or {})})
         return actual
 
     try:

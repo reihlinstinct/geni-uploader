@@ -207,6 +207,11 @@ class HTTPS:
                      'location_present': bool(response.getheader('Location')),
                      'link_present': bool(response.getheader('Link'))}
                     if self.capture_failure else None))
+            self.rate = {}  # numeric rate headers only, for private encrypted evidence
+            for field in ('Limit', 'Remaining', 'Window'):
+                value = response.getheader('X-API-Rate-' + field)
+                if type(value) is str and re.fullmatch(r'[0-9]{1,10}', value):
+                    self.rate[field.lower()] = int(value)
             # Per-read socket timeout is supplemented by a whole-response deadline.
             deadline = time.monotonic() + 30
             chunks, size = [], 0

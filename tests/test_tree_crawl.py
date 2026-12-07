@@ -56,6 +56,14 @@ def test_budget_stops_and_frontier_resumes():
     assert r2['family_reads'] == 3
 
 
+def test_rate_headers_are_saved_numeric_only():
+    c, saved = Client(), []
+    c.rate = {'limit': 40, 'remaining': 39, 'window': 10}
+    t.crawl(cfg(max_family_reads=1), c, saved.append, lambda: 200)
+    rates = [x['rate'] for x in saved if x['record'] == 'response']
+    assert rates and all(r == {'limit': 40, 'remaining': 39, 'window': 10} for r in rates)
+
+
 def test_queue_empty():
     c = Client(); old = c.request
     def request(method, route):
