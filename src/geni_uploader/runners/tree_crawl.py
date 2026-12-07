@@ -46,7 +46,10 @@ def unpack_ids(text):
     require(type(text) is str and len(text) <= 40000 and re.fullmatch(r'[A-Za-z0-9+/=]*', text))
     if not text:
         return set()
-    raw = zlib.decompressobj().decompress(base64.b64decode(text, validate=True), 4 * 1024 * 1024)
+    stream = zlib.decompressobj()
+    raw = stream.decompress(base64.b64decode(text, validate=True), 4 * 1024 * 1024)
+    # Fail closed: a truncated stream, trailing bytes or an over-cap output must never yield a partial list.
+    require(stream.eof and not stream.unused_data and not stream.unconsumed_tail)
     result, total = set(), 0
     for part in raw.decode().split():
         require(re.fullmatch(r'[0-9]{1,30}', part))

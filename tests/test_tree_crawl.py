@@ -165,3 +165,17 @@ def test_transport_stop_evidence_is_recorded_in_final_record():
     assert r['transport_code'] == 'response_status'
     assert r['transport_evidence'] == {'http_status': 401}
     assert saved[-1]['record'] == 'final' and saved[-1]['transport_evidence']['http_status'] == 401
+
+
+def test_unpack_ids_fails_closed_on_truncated_trailing_or_oversize_stream():
+    import base64
+    import zlib
+    ids = [pid(5), pid(9), pid(40), pid(1000)]
+    good = base64.b64decode(t.pack_ids(ids))
+    assert t.unpack_ids(base64.b64encode(good).decode()) == set(ids)
+    for bad in (good[:-3], good[:-1], good + b'x', good + good):
+        with pytest.raises(Blocked):
+            t.unpack_ids(base64.b64encode(bad).decode())
+    huge = zlib.compress(b'1 ' * (3 * 1024 * 1024), 9)
+    with pytest.raises(Blocked):
+        t.unpack_ids(base64.b64encode(huge).decode())
