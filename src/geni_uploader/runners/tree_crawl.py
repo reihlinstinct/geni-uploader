@@ -53,7 +53,12 @@ def safe_evidence(raw):
     if type(raw) is not dict:
         return out
     for key, value in raw.items():
-        if key in EVIDENCE_INTS and type(value) is int and 0 <= value <= 10**10 or key in EVIDENCE_BOOLS and type(value) is bool or key in EVIDENCE_ENUMS and type(value) is str and value in EVIDENCE_ENUMS[key]:
+        allowed = (
+            (key in EVIDENCE_INTS and type(value) is int and 0 <= value <= 10**10)
+            or (key in EVIDENCE_BOOLS and type(value) is bool)
+            or (key in EVIDENCE_ENUMS and type(value) is str and value in EVIDENCE_ENUMS[key])
+        )
+        if allowed:
             out[key] = value
     return out
 
