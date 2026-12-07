@@ -8,8 +8,12 @@ import geni_uploader.runners.tree_crawl as t
 from geni_uploader.core.people import Blocked
 
 
+def pid(n):
+    return f'profile-{n}'
+
+
 def cfg(**kw):
-    c = {'schema': 1, 'owner': 'profile-101', 'expect_name': 'ZZ Owner', 'recipient': 'age1' + 'a' * 58,
+    c = {'schema': 1, 'owner': pid(101), 'expect_name': 'ZZ Owner', 'recipient': 'age1' + 'a' * 58,
          'expires_at': 900, 'max_family_reads': 3, 'seeds': [], 'done_z': ''}
     c.update(kw)
     return copy.deepcopy(c)
@@ -29,13 +33,13 @@ class Client:
         self.calls.append(route)
         if '/immediate-family' in route:
             n = int(route.split('profile-')[1].split('/')[0])
-            nodes = {'profile-%d' % k: {'id': 'profile-%d' % k} for k in (n - 1, n, n + 1) if k > 0}
-            return {'focus': {'id': 'profile-%d' % n}, 'nodes': nodes}
-        return {'id': 'profile-101', 'first_name': 'ZZ', 'last_name': 'Owner'}
+            nodes = {pid(k): {'id': pid(k)} for k in (n - 1, n, n + 1) if k > 0}
+            return {'focus': {'id': pid(n)}, 'nodes': nodes}
+        return {'id': pid(101), 'first_name': 'ZZ', 'last_name': 'Owner'}
 
 
 def test_pack_roundtrip():
-    ids = ['profile-6000000228851379870', 'profile-5', 'profile-6000000228851088789']
+    ids = [pid(6000000228851379870), pid(5), pid(6000000228851088789)]
     assert t.unpack_ids(t.pack_ids(ids)) == set(ids)
     assert t.unpack_ids('') == set()
 
@@ -44,15 +48,15 @@ def test_budget_stops_and_frontier_resumes():
     c, saved = Client(), []
     r = t.crawl(cfg(), c, saved.append, lambda: 200)
     assert r['phase'] == 'CRAWL_BUDGET_REACHED' and r['family_reads'] == 3
-    assert r['expanded'] == ['profile-101', 'profile-100', 'profile-102']
-    assert sorted(r['frontier']) == ['profile-103', 'profile-99']
+    assert r['expanded'] == [pid(101), pid(100), pid(102)]
+    assert sorted(r['frontier']) == [pid(103), pid(99)]
     assert saved[-1]['record'] == 'final' and r['read_only'] is True and r['complete_tree'] is False
     # resume: frontier as seeds, expanded + frontier recorded as known so nothing is read twice
     c2 = Client()
     r2 = t.crawl(cfg(seeds=r['frontier'], done_z=r['state_done_z']), c2, lambda _: None, lambda: 200)
     reads = [x.split('/')[2] for x in c2.calls if 'immediate-family' in x]
-    assert reads == ['profile-99', 'profile-103', 'profile-98'][:len(reads)] or 'profile-101' not in reads
-    assert 'profile-101' not in reads and 'profile-100' not in reads and 'profile-102' not in reads
+    assert reads == [pid(99), pid(103), pid(98)][:len(reads)] or pid(101) not in reads
+    assert pid(101) not in reads and pid(100) not in reads and pid(102) not in reads
     assert r2['family_reads'] == 3
 
 
@@ -69,7 +73,7 @@ def test_queue_empty():
     def request(method, route):
         if '/immediate-family' in route:
             n = int(route.split('profile-')[1].split('/')[0])
-            return {'focus': {'id': 'profile-%d' % n}, 'nodes': {'profile-%d' % n: {}}}
+            return {'focus': {'id': pid(n)}, 'nodes': {pid(n): {}}}
         return old(method, route)
     c.request = request
     r = t.crawl(cfg(), c, lambda _: None, lambda: 200)
@@ -85,7 +89,7 @@ def test_transport_failure_stops_without_retry():
 
 
 def test_wrong_owner_stops():
-    c = Client(); c.request = lambda *_: {'id': 'profile-999', 'first_name': 'ZZ', 'last_name': 'Owner'}
+    c = Client(); c.request = lambda *_: {'id': pid(999), 'first_name': 'ZZ', 'last_name': 'Owner'}
     assert t.crawl(cfg(), c, lambda _: None, lambda: 200)['phase'] == 'STOPPED'
 
 
@@ -103,7 +107,7 @@ def test_malformed_family_terminal(change):
         f = old(method, route)
         if change in ('error', 'next_page'): f[change] = 'ZZ'
         if change == 'foreign_edge': f['nodes']['https://evil.invalid'] = {}
-        if change == 'wrong_focus': f['focus']['id'] = 'profile-999'
+        if change == 'wrong_focus': f['focus']['id'] = pid(999)
         return f
     c.request = request
     assert t.crawl(cfg(), c, lambda _: None, lambda: 200)['phase'] == 'STOPPED'
@@ -117,13 +121,13 @@ def test_closed_config(field, value):
 
 def test_get_only_pacing_and_no_repeat():
     with patch.object(t.time, 'time', lambda: 200), patch.object(t.time, 'sleep') as sleep:
-        v = t.Vendor('ZZ-token-123', cfg()); route = '/api/profile-101/immediate-family?fields=' + t.FAMILY_FIELDS
+        v = t.Vendor('ZZ-token-123', cfg()); route = '/api/' + pid(101) + '/immediate-family?fields=' + t.FAMILY_FIELDS
         v.allow(route)
         with pytest.raises(Blocked): v.admit_vendor('POST', route)
         v.admit_vendor('GET', route)
         with pytest.raises(Blocked): v.admit_vendor('GET', route)
-        with pytest.raises(Blocked): v.admit_vendor('GET', '/api/profile-999/immediate-family?fields=id')
-        route2 = '/api/profile-102/immediate-family?fields=' + t.FAMILY_FIELDS
+        with pytest.raises(Blocked): v.admit_vendor('GET', '/api/' + pid(999) + '/immediate-family?fields=id')
+        route2 = '/api/' + pid(102) + '/immediate-family?fields=' + t.FAMILY_FIELDS
         v.allow(route2); v.admit_vendor('GET', route2)
         assert sleep.called
 
