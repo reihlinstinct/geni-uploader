@@ -130,11 +130,14 @@ def test_missing_existing_safety_field_blocks(field):
         model.plan(c)
 
 
-def test_unknown_new_life_status_rejected():
+def test_unknown_new_life_status_admitted_and_omitted_from_vendor_body():
+    # Matches bounded_parent_addition: unknown life status stays explicit
+    # locally and is omitted from vendor fields, never asserted.
     c = plan()
     c['entry']['payload']['is_alive'] = None
-    with pytest.raises(model.Blocked):
-        model.plan(c)
+    approved = model.plan(c)
+    body = legacy.vendor_parent_payload(approved['entry']['payload'])
+    assert 'is_alive' not in body
 
 
 def test_disconnected_union_or_role_mismatch_rejected():

@@ -127,7 +127,7 @@ def plan(value):
     entry = value['entry']
     exact(entry, ('key', 'payload'))
     require(type(entry['key']) is str and re.fullmatch(r'[a-z][a-z0-9-]{1,48}', entry['key']))
-    payload(entry['payload'])  # Known boolean life status, public=false.
+    legacy.parent_payload(entry['payload'])  # Unknown life status explicit, omitted from vendor.
     if existing is not None:
         require(entry['payload']['gender'] != profiles[existing]['gender'])
     return copy.deepcopy(value)
