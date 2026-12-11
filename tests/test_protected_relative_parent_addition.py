@@ -5,8 +5,8 @@ import json
 import pytest
 
 import geni_uploader.runners.protected_relative_parent_addition as p
-from tests.test_bounded_relative_parent import ANCHOR, FAMILY, IO, NEW, OWNER, PARENTS, plan
 from tests.test_bounded_parent_addition import family
+from tests.test_bounded_relative_parent import ANCHOR, FAMILY, IO, NEW, OWNER, PARENTS, plan
 
 TOKEN = 'ZZ-not-a-real-token'
 
@@ -237,7 +237,7 @@ def test_plan_canonical_hash_mismatch_stops_before_vendor(tmp_path, monkeypatch)
 def test_config_plan_anchor_mismatch_stops_before_vendor(tmp_path, monkeypatch):
     def alter(e):
         cfg = json.loads(e['RELATIVE_PARENT_CONFIG_JSON'])
-        cfg['anchor'] = 'profile-991099'
+        cfg['anchor'] = 'profile-990003'
         raw = p.canonical(cfg)
         e.update(RELATIVE_PARENT_CONFIG_JSON=raw.decode(), RELATIVE_PARENT_CONFIG_SHA256=p.sha(raw))
     ok, _, snapshots, model = replay(tmp_path, monkeypatch, change_env=alter)

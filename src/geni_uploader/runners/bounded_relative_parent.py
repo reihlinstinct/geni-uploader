@@ -2,7 +2,7 @@
 import copy
 import re
 
-from geni_uploader.core.parent_contract import payload, profile_id
+from geni_uploader.core.parent_contract import profile_id
 from geni_uploader.core.people import exact, require, text
 from geni_uploader.runners import bounded_parent_addition as legacy
 from geni_uploader.runners.one_time_parent_pilot import merge_clear
