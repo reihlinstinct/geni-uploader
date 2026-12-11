@@ -33,6 +33,7 @@ from geni_uploader.runners.geni_protected_household_create import (
 
 def ScopedVendor(token, value):
     fields = FIELDS + (',birth' if any('birth' in e['payload'] for e in value['entries']) else '')
+    fields += ',death' if any('death' in e['payload'] for e in value['entries']) else ''
     return BaseScopedVendor(token, value, model=core, fields=fields)
 
 

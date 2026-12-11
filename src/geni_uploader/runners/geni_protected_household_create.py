@@ -122,9 +122,11 @@ class IO(BaseIO):
                 and anchor == c.plan['anchor'] and mode == c.plan['mode'])
         expected = c.plan['entries'][c.post_count]['payload']
         require(body == c.model.vendor_payload(expected))
-        if 'birth' in body:
+        if 'birth' in body or 'death' in body:
             body = copy.deepcopy(body)
-            body['birth']['date'] = {k: str(v) for k, v in body['birth']['date'].items()}
+            for event in ('birth', 'death'):
+                if event in body:
+                    body[event]['date'] = {k: str(v) for k, v in body[event]['date'].items()}
         self.proofs = {}
         actual = self.request('POST', '/api/' + anchor + '/add-' + mode, body)
         if self.evidence is not None:
