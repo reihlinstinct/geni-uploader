@@ -194,8 +194,7 @@ def run(env):
 def main():
     try:
         ok = run(os.environ)
-    except Exception as exc:  # noqa: BLE001 - terminal boundary, no external text
-        _ = type(exc)  # fixed log only
+    except Exception:  # noqa: BLE001 - terminal boundary, fixed log only, no external text
         ok = False
     print('relative parent verification complete; encrypted evidence retained; no retry' if ok else
           'relative parent stopped; inspect encrypted evidence; no retry or automatic repair')
