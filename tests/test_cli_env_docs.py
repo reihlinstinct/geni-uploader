@@ -92,6 +92,11 @@ ENV_DOCS = {
     **{key: ['docs/protected-parent-addition.md'] for key in (
         'PARENT_CONFIG_JSON', 'PARENT_CONFIG_SHA256', 'PARENT_EXECUTOR_SHA',
         'PARENT_CONFIRM', 'PARENT_OUTPUT_DIR', 'PARENT_DEBUG', 'PARENT_TREE_PAT')},
+    **{key: ['docs/relative-parent-addition.md'] for key in (
+        'RELATIVE_PARENT_CONFIG_JSON', 'RELATIVE_PARENT_CONFIG_SHA256',
+        'RELATIVE_PARENT_EXECUTOR_SHA', 'RELATIVE_PARENT_CONFIRM',
+        'RELATIVE_PARENT_OUTPUT_DIR', 'RELATIVE_PARENT_DEBUG',
+        'RELATIVE_PARENT_TREE_PAT')},
     **{key: ['docs/guarded-family-additions.md'] for key in (
         'FAMILY_CONFIG_JSON', 'FAMILY_CONFIG_SHA256', 'FAMILY_EXECUTOR_SHA',
         'FAMILY_CONFIRM', 'FAMILY_OUTPUT_DIR', 'FAMILY_DEBUG')},

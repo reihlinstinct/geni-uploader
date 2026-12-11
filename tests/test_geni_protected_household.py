@@ -326,3 +326,10 @@ def test_unexpected_error_class_in_stopped_record():
     io.get_profile = fail
     r = m.execute(c, io, Store(), lambda v: b'ZZ-cipher', lambda: 200)
     assert r['phase'] == 'STOPPED' and r['error'] == {'error_type': 'unexpected_exception'}
+
+
+def test_deceased_entry_requires_pinned_allow_deceased():
+    c = plan(); c['entries'][0]['payload']['is_alive'] = False
+    with pytest.raises(m.shared.Blocked): m.plan(c)
+    c['payload_flags'] = {'allow_deceased': True}
+    m.plan(c)
