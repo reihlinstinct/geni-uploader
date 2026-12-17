@@ -1,0 +1,201 @@
+import copy
+import hashlib
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from geni_uploader.runners import primary_source_duplicate_read as r
+
+
+def digest(s):
+    return hashlib.sha256(s.encode()).hexdigest()
+
+
+TARGET, OWNER, GUID = 'profile-990001', 'profile-990002', '12'
+OWNER_PATH = '/api/profile?fields=id'
+TARGET_PATH = '/api/profile-g12?fields=' + r.FIELDS
+PROFILE_LIST = '/api/'+TARGET+'/documents'
+KNOWN = 'https://example.invalid/source-1'
+UNRELATED_URL = 'https://example.invalid/not-in-the-package'
+
+
+class Fake:
+    def __init__(self, routes):
+        self.routes = routes
+        self.calls = 0
+        self.paths = []
+        self.admitted = set()
+
+    def request(self, method, path):
+        assert method == 'GET' and path not in self.paths
+        self.paths.append(path)
+        self.calls += 1
+        if path.startswith('/api/document-'):
+            assert path.split('?')[0].removeprefix('/api/') in self.admitted
+        return self.routes[path]
+
+    def admit_document(self, oid):
+        self.admitted.add(oid)
+
+
+def config_data():
+    return {'schema': 2, 'owner_id': OWNER, 'target_guid': GUID, 'target_id': TARGET, 'expect_name': 'Fixture Target',
+                'sources': [{'source_url': f'https://example.invalid/source-{i}', 'title': f'Source {i}',
+                              'description_sha256': digest(f'Description {i}')} for i in range(1, 6)],
+                'recipient': 'age1'+'a'*58, 'expires_at': 300}
+
+
+def full_routes():
+    return {OWNER_PATH: {'id': OWNER}, TARGET_PATH: {'id': TARGET, 'guid': GUID,
+                'first_name': 'Fixture', 'last_name': 'Target'},
+            r.page_route(PROFILE_LIST, 1): {'results': []},
+            r.page_route(r.ACCOUNT_LIST, 1): {'page': 1, 'next_page': r.page_route(r.ACCOUNT_LIST, 2),
+                'total_count': 3, 'results': [{'id': 'document-1', 'title': 'Unrelated marker',
+                                              'source_url': UNRELATED_URL, 'irrelevant': 'Other personal data'}]},
+            r.page_route(r.ACCOUNT_LIST, 2): {'page': 2, 'total_count': 3,
+                'results': [{'id': 'document-9', 'source_url': KNOWN, 'title': 'Source 1'},
+                            {'id': 'document-2', 'source_url': UNRELATED_URL, 'title': 'Source 3'}]},
+            '/api/document-9?fields='+r.DOC_FIELDS: {'id': 'document-9', 'source_url': KNOWN,
+                'title': 'Source 1', 'description': 'Description 1', 'tags': ['profile-990003']}}
+
+
+class PrimaryDuplicates(unittest.TestCase):
+    def test_two_complete_lists_and_untagged_duplicate_only_visible_to_account(self):
+        reader = Fake(full_routes())
+        result = r.reconcile(config_data(), reader)
+        self.assertEqual(result['phase'], 'READ_ONLY_COMPLETE')
+        self.assertEqual(result['target'], {'pages': 1, 'rows': 0})
+        self.assertEqual(result['account'], {'pages': 2, 'rows': 3})
+        self.assertIn('&fields=id,source_url,title', reader.paths[3])
+        self.assertEqual(reader.admitted, {'document-9'})
+        self.assertEqual([o['state'] for o in result['outcomes']], ['EXACT_UNTAGGED']+
+                         ['NOT_OBSERVED_IN_COMPLETE_VISIBLE_LISTS']*4)
+        self.assertTrue(result['outcomes'][2]['title_only_collision'])
+        text = json.dumps(result)
+        for phrase in (UNRELATED_URL, KNOWN, 'Unrelated marker', 'Other personal data',
+                       'document-1', 'document-2', 'profile-990003', 'Description 1', 'Fixture'):
+            self.assertNotIn(phrase, text)
+
+    def test_exact_tagged_duplicate_deduplicates_same_id_across_lists(self):
+        routes = full_routes()
+        routes[r.page_route(PROFILE_LIST, 1)] = {'results': [routes[r.page_route(r.ACCOUNT_LIST, 2)]['results'][0]],
+                                            'total_count': 1}
+        routes['/api/document-9?fields='+r.DOC_FIELDS]['tags'] = ['https://www.geni.com/api/'+TARGET]
+        reader = Fake(routes)
+        result = r.reconcile(config_data(), reader)
+        self.assertEqual(result['outcomes'][0]['state'], 'EXACT_TAGGED')
+        self.assertEqual(len(result['outcomes'][0]['matches']), 1)
+
+    def test_owner_and_target_both_fail_before_document_reads(self):
+        for route, name, value, expected in ((OWNER_PATH, 'id', 'profile-990004', 1),
+                                            (TARGET_PATH, 'guid', '43', 2),
+                                            (TARGET_PATH, 'last_name', 'Wrong', 2)):
+            with self.subTest(name=name):
+                routes = full_routes()
+                routes[route][name] = value
+                reader = Fake(routes)
+                with self.assertRaises(r.gate.Blocked):
+                    r.reconcile(config_data(), reader)
+                self.assertEqual(reader.calls, expected)
+
+    def test_page_gap_count_change_repeat_next_host_and_unmodeled_shapes_fail_closed(self):
+        first, second = (r.page_route(r.ACCOUNT_LIST, i) for i in (1, 2))
+        changes = [(first, 'next_page', 'https://evil.invalid/api/user/uploaded-documents?page=2'),
+                   (first, 'next_page', r.page_route(r.ACCOUNT_LIST, 3)),
+                   (first, 'next_page', r.page_route(r.ACCOUNT_LIST, 2)+'&unexpected=1'),
+                   (first, 'next_page', None), (second, 'total_count', 4), (second, 'page', 3),
+                   (second, 'results', [{'id': 'document-1', 'title': 'Repeat', 'source_url': ''}]),
+                   (second, 'unrecognized_pagination', True)]
+        for route, key, value in changes:
+            with self.subTest(route=route, key=key, value=value):
+                routes = full_routes(); routes[route][key] = value
+                reader = Fake(routes)
+                with self.assertRaises(r.gate.Blocked):
+                    r.reconcile(config_data(), reader)
+                self.assertFalse(reader.admitted)
+
+    def test_uncertain_count_full_page_and_page_cap_have_no_absence_result(self):
+        rows = [{'id': f'document-{i+100}', 'title': 'Irrelevant'} for i in range(50)]
+        route = r.page_route(PROFILE_LIST, 1)
+        for first, cap in (({'page': 1, 'results': rows}, 15),
+                           ({'page': 1, 'next_page': r.page_route(PROFILE_LIST, 2), 'results': rows}, 1)):
+            with patch.object(r, 'MAX_PAGES', cap), self.assertRaises(r.gate.Blocked):
+                r.scan_listing(Fake({route: first}), PROFILE_LIST, config_data()['sources'])
+
+    def test_matching_metadata_and_tag_shape_do_not_overclaim(self):
+        routes = full_routes(); routes['/api/document-9?fields='+r.DOC_FIELDS]['tags'] = ['odd']
+        hit = r.reconcile(config_data(), Fake(routes))['outcomes'][0]
+        self.assertEqual(hit['state'], 'AMBIGUOUS_OR_METADATA_MISMATCH')
+        self.assertIsNone(hit['matches'][0]['target_tagged'])
+
+    def test_failed_run_seals_only_unknown_binding_and_counts(self):
+        c = config_data(); raw = r.gate.canonical(c).decode(); sealed = {}
+        routes = full_routes(); routes[r.page_route(r.ACCOUNT_LIST, 2)]['total_count'] = 4
+        with tempfile.TemporaryDirectory() as root:
+            env = {'RECONCILE_CONFIG_JSON': raw, 'RECONCILE_CONFIG_SHA256': digest(raw),
+                       'RECONCILE_OUTPUT_DIR': str(Path(root)/'out'), 'GITHUB_RUN_ID': '42', 'GITHUB_SHA': 'b'*40}
+            with patch.object(r, 'envelope'), patch.object(r.primary, 'admission'), self.assertRaises(r.gate.Blocked):
+                r.execute(env, None, clock=lambda: 0, factory=lambda *_: Fake(routes),
+                          seal=lambda _, val, path: sealed.update({path.name: copy.deepcopy(val)}))
+        report = sealed['source-duplicates.age']
+        self.assertEqual(report['phase'], 'UNKNOWN')
+        self.assertEqual(set(report), {'phase', 'calls', 'run_id', 'run_attempt', 'executor_sha',
+                                       'config_sha256', 'writes', 'recreate_allowed'})
+        self.assertFalse(report['recreate_allowed'])
+
+    def test_unbound_or_wrong_sized_config_never_admits(self):
+        c = config_data(); raw = r.gate.canonical(c).decode()
+        self.assertEqual(r.config(raw, digest(raw), lambda: 0), c)
+        for changes in ({'sources': c['sources'][:4]}, {'expires_at': -1}, {'schema': 1}):
+            data = r.gate.canonical(c | changes).decode()
+            with self.assertRaises(r.gate.Blocked):
+                r.config(data, digest(data), lambda: 0)
+        with self.assertRaises(r.gate.Blocked):
+            r.config(raw, 'f'*64, lambda: 0)
+
+    def test_closed_get_language_rejects_write_unbound_detail_and_wrong_scope_before_transport(self):
+        reader = r.Reader(config_data(), 'fixture', opener=None, wallclock=lambda: 0)
+        for method, route in [('POST', OWNER_PATH), ('GET','/api/document-1?fields='+r.DOC_FIELDS),
+                              ('GET','/api/profile-990003/documents?page=1&per_page=50'),
+                              ('GET','/api/user/uploaded-documents?page=1&per_page=50')]:
+            with self.assertRaises(r.gate.Blocked):
+                reader.request(method, route)
+        self.assertEqual(reader.calls, 0)
+
+    def test_exact_protected_environment_and_live_branch_policy_as_fixtures(self):
+        e = {'GITHUB_REPOSITORY': r.gate.REPO, 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+             'GITHUB_REF': 'refs/heads/master', 'GITHUB_ACTOR': 'reihlinstinct',
+             'GITHUB_TRIGGERING_ACTOR': 'reihlinstinct', 'GITHUB_RUN_ATTEMPT': '1',
+             'RECONCILE_CONFIRM': r.CONFIRM, 'GITHUB_SHA': 'a'*40,
+             'RECONCILE_EXECUTOR_SHA': 'a'*40, 'RECONCILE_CONFIG_SHA256': 'b'*64,
+             'GITHUB_RUN_ID': '22'}
+        paths = {'actions/runs/22': {'head_sha': 'a'*40, 'run_attempt': 1, 'path': r.WORKFLOW,
+                  'head_branch': 'master', 'event': 'workflow_dispatch',
+                  'display_title': 'primary-duplicates:'+'b'*64+':'+'a'*40,
+                  'actor': {'login': 'reihlinstinct'}, 'triggering_actor': {'login': 'reihlinstinct'}},
+                'environments/secondary-readonly-evidence': {'can_admins_bypass': False,
+                  'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True},
+                  'protection_rules': [{'type': 'required_reviewers', 'prevent_self_review': True,
+                     'reviewers': [{'reviewer': {'login': 'reihl'}}]}, {'type': 'branch_policy'}]},
+                'environments/secondary-readonly-evidence/deployment-branch-policies':
+                  {'total_count': 1, 'branch_policies': [{'name': 'master', 'type': 'branch'}]}}
+        r.envelope(e, lambda p: paths[p])
+        for key, value in [('GITHUB_RUN_ATTEMPT','2'), ('GITHUB_REF','refs/heads/other'),
+                           ('RECONCILE_CONFIG_SHA256','c'*64), ('GITHUB_TRIGGERING_ACTOR','someone')]:
+            with self.subTest(key=key), self.assertRaises(r.gate.Blocked):
+                r.envelope(e | {key: value}, lambda p: paths[p])
+        paths['environments/secondary-readonly-evidence']['can_admins_bypass'] = True
+        with self.assertRaises(r.gate.Blocked):
+            r.envelope(e, lambda p: paths[p])
+
+    def test_transport_budget_and_expiry_refuse_before_any_network(self):
+        reader = r.Reader(config_data(), 'fixture', wallclock=lambda: 300)
+        with self.assertRaises(r.gate.Blocked):
+            reader.request('GET', OWNER_PATH)
+        reader = r.Reader(config_data(), 'fixture', wallclock=lambda: 0)
+        reader.seen.update(f'fake-{n}' for n in range(r.MAX_CALLS))
+        with self.assertRaises(r.gate.Blocked):
+            reader.request('GET', OWNER_PATH)
+        self.assertEqual(reader.calls, 0)
