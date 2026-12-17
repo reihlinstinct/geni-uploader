@@ -1,0 +1,287 @@
+"""Protected primary GET-only duplicate evidence, with no raw-page retention."""
+import hashlib
+import json
+import os
+import re
+import subprocess
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+import geni_uploader.runners.protected_source_approval as gate
+from geni_uploader.runners import bounded_tree_snapshot as snapshot
+from geni_uploader.runners import primary_household_read as primary
+
+WORKFLOW = '.github/workflows/primary-source-duplicate-read.yml'
+FIELDS = 'id,guid,first_name,middle_name,last_name'
+ACCOUNT_LIST = '/api/user/uploaded-documents'
+CONFIRM = 'READ_ONLY_PRIMARY_SOURCE_DUPLICATES'
+DOC_FIELDS = 'id,title,source_url,description,tags'
+MAX_PAGES = 15
+MAX_CANDIDATES = 10
+MAX_CALLS = 25
+MIN_CALL_INTERVAL_SECONDS = 30
+
+
+def config(raw, digest, clock):
+    c = json.loads(raw)
+    gate.require(type(c) is dict and set(c) == {'schema', 'owner_id', 'target_guid',
+        'target_id', 'expect_name', 'sources', 'recipient', 'expires_at'})
+    gate.require(hashlib.sha256(gate.canonical(c)).hexdigest() == digest)
+    gate.require(type(c['schema']) is int and c['schema'] == 2)
+    for key in ('owner_id', 'target_id'):
+        gate.require(type(c[key]) is str and re.fullmatch(r'profile-[1-9][0-9]{0,29}', c[key]))
+    gate.require(type(c['target_guid']) is str and re.fullmatch(r'[1-9][0-9]{0,29}', c['target_guid']))
+    gate.require(type(c['expect_name']) is str and 2 <= len(c['expect_name'].split()) <= 8)
+    gate.require(type(c['recipient']) is str and re.fullmatch(r'age1[0-9a-z]{58}', c['recipient']))
+    gate.require(type(c['expires_at']) is int and clock() < c['expires_at'] <= clock() + 86400)
+    gate.require(type(c['sources']) is list and len(c['sources']) == 5)
+    urls = set()
+    for s in c['sources']:
+        gate.require(type(s) is dict and set(s) == {'source_url', 'title', 'description_sha256'})
+        gate.require(type(s['source_url']) is str and 0 < len(s['source_url']) <= 2048)
+        u = urllib.parse.urlsplit(s['source_url'])
+        gate.require(u.scheme == 'https' and u.hostname and not u.username and not u.password
+                     and not u.fragment and not any(ord(x) < 32 for x in s['source_url']))
+        gate.require(s['source_url'] not in urls); urls.add(s['source_url'])
+        gate.require(type(s['title']) is str and 0 < len(s['title']) <= 512)
+        gate.require(type(s['description_sha256']) is str and re.fullmatch(r'[a-f0-9]{64}', s['description_sha256']))
+    return c
+
+
+def envelope(env, get):
+    for key, value in (('GITHUB_REPOSITORY', gate.REPO), ('GITHUB_EVENT_NAME', 'workflow_dispatch'),
+                       ('GITHUB_REF', 'refs/heads/master'), ('GITHUB_ACTOR', 'reihlinstinct'),
+                       ('GITHUB_TRIGGERING_ACTOR', 'reihlinstinct'), ('GITHUB_RUN_ATTEMPT', '1'),
+                       ('RECONCILE_CONFIRM', CONFIRM)):
+        gate.require(env.get(key) == value)
+    sha = env.get('RECONCILE_EXECUTOR_SHA', '')
+    gate.require(re.fullmatch(r'[a-f0-9]{40}', sha) and env.get('GITHUB_SHA') == sha)
+    run = env.get('GITHUB_RUN_ID', '')
+    gate.require(re.fullmatch(r'[1-9][0-9]{0,19}', run))
+    r = get('actions/runs/' + run)
+    gate.require(r['head_sha'] == sha and r['run_attempt'] == 1 and r['path'] == WORKFLOW
+        and r['head_branch'] == 'master' and r['event'] == 'workflow_dispatch'
+        and r['display_title'] == 'primary-duplicates:' + env['RECONCILE_CONFIG_SHA256'] + ':' + sha
+        and r['actor']['login'] == r['triggering_actor']['login'] == 'reihlinstinct')
+    p = get('environments/secondary-readonly-evidence')
+    gate.require(p['can_admins_bypass'] is False
+                 and p['deployment_branch_policy'] == {'protected_branches': False, 'custom_branch_policies': True}
+                 and len(p['protection_rules']) == 2
+                 and {x['type'] for x in p['protection_rules']} == {'required_reviewers', 'branch_policy'})
+    r = next(x for x in p['protection_rules'] if x['type'] == 'required_reviewers')
+    gate.require(r['prevent_self_review'] is True and len(r['reviewers']) == 1
+                 and r['reviewers'][0]['reviewer']['login'] == 'reihl')
+    b = get('environments/secondary-readonly-evidence/deployment-branch-policies')
+    gate.require(b['total_count'] == 1 and len(b['branch_policies']) == 1
+                 and b['branch_policies'][0] == dict(b['branch_policies'][0], name='master', type='branch'))
+
+
+class Reader:
+    """Closed request language, one use per path, bounded paced GETs only."""
+    def __init__(self, c, token, *, opener=None, clock=time.monotonic, sleep=time.sleep, wallclock=time.time):
+        self.c, self.token = c, token
+        self.clock, self.sleep, self.wallclock = clock, sleep, wallclock
+        self.seen = set(); self.candidates = set(); self.last = None; self.calls = 0
+        class NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *_args):
+                raise gate.Blocked()
+        self.opener = opener or urllib.request.build_opener(NoRedirect())
+
+    def request(self, method, path, body=None):
+        fixed = {'/api/profile?fields=id', '/api/profile-g' + self.c['target_guid'] + '?fields=' + FIELDS}
+        lists = {'/api/' + self.c['target_id'] + '/documents', ACCOUNT_LIST}
+        allowed = set(fixed)
+        for prefix in lists:
+            for page in range(1, MAX_PAGES + 1):
+                allowed.add(page_route(prefix, page))
+        for oid in self.candidates:
+            allowed.add('/api/' + oid + '?fields=' + DOC_FIELDS)
+        gate.require(method == 'GET' and body is None and path in allowed
+                     and path not in self.seen and len(self.seen) < MAX_CALLS
+                     and self.wallclock() < self.c['expires_at'])
+        self.seen.add(path)
+        if self.last is not None:
+            self.sleep(max(0, MIN_CALL_INTERVAL_SECONDS - (self.clock() - self.last)))
+        gate.require(self.wallclock() < self.c['expires_at'])
+        self.last = self.clock()
+        request = urllib.request.Request('https://www.geni.com' + path,
+                                        headers={'Authorization': 'Bearer ' + self.token}, method='GET')
+        self.calls += 1
+        try:
+            with self.opener.open(request, timeout=30) as r:
+                raw = r.read(2_000_001)
+                gate.require(len(raw) <= 2_000_000)
+                gate.require(getattr(r, 'status', None) == 200 and not r.headers.get('Location') and not r.headers.get('Link'))
+                return json.loads(raw)
+        except urllib.error.HTTPError:
+            raise gate.Blocked() from None
+
+    def admit_document(self, oid):
+        gate.require(type(oid) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', oid)
+                     and len(self.candidates | {oid}) <= MAX_CANDIDATES)
+        self.candidates.add(oid)
+
+
+def single(value):
+    gate.require(type(value) is dict and 'error' not in value)
+    if 'results' in value:
+        gate.require(type(value['results']) is list and len(value['results']) == 1)
+        value = value['results'][0]
+    gate.require(type(value) is dict and 'error' not in value)
+    return value
+
+
+
+def page_route(prefix, page):
+    # Both list endpoints use their recorded pagination contract, not an
+    # unverified field projection. Only id, source_url and title are inspected.
+    return f'{prefix}?page={page}&per_page=50'
+
+
+def scan_listing(reader, prefix, sources):
+    # Retain unrelated IDs only in memory to detect page drift. Never retain or
+    # log unrelated rows or metadata. The page itself is released each iteration.
+    seen, matches, collision_slots = set(), {}, set()
+    urls = {s['source_url'] for s in sources}
+    titles = {}
+    for ix, source in enumerate(sources, 1):
+        titles.setdefault(source['title'], set()).add(ix)
+    total = None
+    for page in range(1, MAX_PAGES + 1):
+        route = page_route(prefix, page)
+        value = reader.request('GET', route)
+        gate.require(type(value) is dict and 'error' not in value and set(value) <= {'results', 'page', 'total_count', 'next_page', 'prev_page', 'next'}
+                     and type(value.get('results')) is list)
+        rows = value['results']
+        gate.require(len(rows) <= 50)
+        if 'total_count' in value:
+            n = value['total_count']
+            gate.require(type(n) is int and n >= 0 and (total is None or n == total))
+            total = n
+        single_page = (page == 1 and 'page' not in value
+                       and (total == len(rows) < 50 or value == {'results': []}))
+        gate.require(single_page or (type(value.get('page')) is int and value['page'] == page))
+        for row in rows:
+            gate.require(type(row) is dict and 'error' not in row)
+            oid, url, title = row.get('id'), row.get('source_url', ''), row.get('title')
+            gate.require(type(oid) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', oid)
+                         and type(url) is str and type(title) is str)
+            # Even an identical repeat means paging shifted: another row
+            # may have been lost. Return UNKNOWN, never claim absence.
+            gate.require(oid not in seen)
+            seen.add(oid)
+            if url in urls:
+                matches[oid] = (url, title)
+                gate.require(len(matches) <= MAX_CANDIDATES)
+            elif title in titles:
+                collision_slots.update(titles[title])
+        gate.require(total is None or len(seen) <= total)
+        nxt = value.get('next_page'); other = value.get('next')
+        gate.require(other is None or other == nxt)
+        if nxt is None or nxt == '':
+            gate.require((total is None and len(rows) < 50) or total == len(seen))
+            return matches, collision_slots, {'pages': page, 'rows': len(seen)}
+        gate.require(type(nxt) is str and len(rows) > 0 and (total is None or len(seen) < total))
+        parsed = urllib.parse.urlsplit(urllib.parse.urljoin('https://www.geni.com' + route, nxt))
+        gate.require(parsed.scheme == 'https' and parsed.netloc == 'www.geni.com'
+                     and parsed.path == prefix and not parsed.fragment)
+        pairs = urllib.parse.parse_qsl(parsed.query, strict_parsing=True)
+        gate.require(len(pairs) == len(dict(pairs)))
+        query = dict(pairs)
+        gate.require(query in ({'page': str(page + 1)}, {'page': str(page + 1), 'per_page': '50'}))
+    raise gate.Blocked()
+
+
+def reconcile(c, reader):
+    owner = single(reader.request('GET', '/api/profile?fields=id'))
+    gate.require(owner.get('id') == c['owner_id'])
+    target = single(reader.request('GET', '/api/profile-g' + c['target_guid'] + '?fields=' + FIELDS))
+    gate.require(str(target.get('guid')) == c['target_guid'])
+    try:
+        snapshot.identity(target, {'owner': c['target_id'], 'expect_name': c['expect_name']})
+    except snapshot.Blocked:
+        raise gate.Blocked() from None
+    target_hits, target_titles, target_counts = scan_listing(reader, '/api/'+c['target_id']+'/documents', c['sources'])
+    owner_hits, owner_titles, owner_counts = scan_listing(reader, ACCOUNT_LIST, c['sources'])
+    gate.require(all(owner_hits[oid] == target_hits[oid] for oid in owner_hits.keys() & target_hits.keys()))
+    hits = target_hits | owner_hits
+    gate.require(len(hits) <= MAX_CANDIDATES)
+    by_slot = {ix: [] for ix in range(1, len(c['sources'])+1)}
+    by_url = {x['source_url']: (ix, x) for ix, x in enumerate(c['sources'], 1)}
+    for oid, (url, listed_title) in sorted(hits.items()):
+        reader.admit_document(oid)
+        obj = single(reader.request('GET', '/api/'+oid+'?fields='+DOC_FIELDS))
+        gate.require(obj.get('id') == oid and obj.get('source_url') == url and obj.get('title') == listed_title)
+        ix, ref = by_url[url]
+        desc, tags = obj.get('description'), obj.get('tags')
+        tag_known = type(tags) is list and all(type(t) is str and re.fullmatch(
+            r'(?:https://www\.geni\.com/api/)?profile-[1-9][0-9]{0,29}', t) for t in tags)
+        matching_title = obj.get('title') == ref['title']
+        matching_description = type(desc) is str and hashlib.sha256(desc.encode()).hexdigest() == ref['description_sha256']
+        tagged = (any(t.removeprefix('https://www.geni.com/api/') == c['target_id']
+                      for t in tags) if tag_known else None)
+        # The tagged-documents listing and matched detail must agree.
+        if tagged != (oid in target_hits):
+            tagged = None
+        by_slot[ix].append({'id': oid, 'title_matches': matching_title,
+                            'description_matches': matching_description, 'target_tagged': tagged})
+    outcomes = []
+    for ix, found in by_slot.items():
+        state = 'NOT_OBSERVED_IN_COMPLETE_VISIBLE_LISTS' if not found else 'AMBIGUOUS_OR_METADATA_MISMATCH'
+        if (len(found) == 1 and found[0]['title_matches'] and found[0]['description_matches']
+                and found[0]['target_tagged'] is not None):
+            state = 'EXACT_TAGGED' if found[0]['target_tagged'] else 'EXACT_UNTAGGED'
+        exact = state in {'EXACT_TAGGED', 'EXACT_UNTAGGED'}
+        outcomes.append({'slot': ix, 'state': state, 'matches': found if exact else [],
+                         'candidate_count': len(found),
+                         'title_only_collision': ix in (target_titles | owner_titles)})
+    return {'phase': 'READ_ONLY_COMPLETE', 'identity': 'pass', 'target': target_counts,
+            'account': owner_counts, 'outcomes': outcomes}
+
+
+def encrypt(recipient, value, path):
+    subprocess.run(['age', '-r', recipient, '-o', str(path)], input=gate.canonical(value),
+                   check=True, capture_output=True, env={'PATH': os.environ.get('PATH', '/usr/bin:/bin')})
+
+
+def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt):
+    envelope(env, get)
+    c = config(env['RECONCILE_CONFIG_JSON'], env['RECONCILE_CONFIG_SHA256'], clock)
+    token = env.get('GENI_ACCESS_TOKEN', '')
+    primary.admission(env.get('GENI_OAUTH_REFRESH_BUNDLE', ''), token, c['owner_id'])
+    temp = Path(env['RECONCILE_OUTPUT_DIR'])
+    gate.require(temp.is_absolute() and not temp.exists())
+    temp.mkdir(mode=0o700)
+    seal(c['recipient'], {'preflight': True}, temp / 'preflight.age')
+    bindings = {'run_id': env['GITHUB_RUN_ID'], 'run_attempt': 1, 'executor_sha': env['GITHUB_SHA'],
+                'config_sha256': env['RECONCILE_CONFIG_SHA256'], 'writes': 0, 'recreate_allowed': False}
+    reader = None
+    try:
+        reader = factory(c, token)
+        outcome = reconcile(c, reader)
+        gate.require(clock() < c['expires_at'])
+    except Exception:
+        # Never preserve partial raw matches or claim absence on incomplete work.
+        seal(c['recipient'], bindings | {'phase': 'UNKNOWN', 'calls': reader.calls if reader is not None else 0}, temp / 'source-duplicates.age')
+        raise
+    else:
+        seal(c['recipient'], bindings | outcome | {'calls': reader.calls}, temp / 'source-duplicates.age')
+    return True
+
+
+def main():
+    try:
+        env = os.environ
+        execute(env, lambda path: primary.github_get(env['GITHUB_TOKEN'], path))
+    except Exception:  # noqa: BLE001 - fixed diagnostic, never print raw responses or errors
+        print('primary source duplicate read stopped; outcome unknown; no writes')
+        return 1
+    print('primary source duplicate read complete; inspect encrypted evidence; no writes')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
