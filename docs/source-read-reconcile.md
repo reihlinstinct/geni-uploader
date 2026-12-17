@@ -60,8 +60,15 @@ This only advances read-only inspection; it grants no recreation or journal rese
 
 The protected primary duplicate workflow defaults `RECONCILE_INCLUDE_FAILURE_STAGE`
 to false. Explicitly enabling it for an approved diagnostic check adds one
-fixed stage label to the encrypted failure artifact only. It does not add any
-request, URL, HTTP status, response data, document ID, or raw exception to
-the artifact or logs. It leaves the one-day retention, the GET-only scope,
-and the required GitHub deployment approval unchanged. A failed check still
-reports UNKNOWN, never that a source is missing.
+fixed stage label to the encrypted failure artifact only. The label alone
+adds no request or response metrics. The separate, default-off
+`RECONCILE_INCLUDE_ACCOUNT_FAILURE_DETAIL` flag requires the stage flag and
+adds exactly three fields to encrypted failures at `ACCOUNT_LIST`: numeric
+HTTP status if available (otherwise null), a fixed response class, and the
+one-based ordinal of the existing GET attempt (null if not attempted).
+`LIST_VALIDATION` means the response was admitted as JSON but the listing
+could not be accepted; it does not mean an HTTP error. Never retain a URL,
+header value, body, IP address, document ID, or raw exception, and never log
+these diagnostic fields. The options do not add requests or change one-day
+retention, GET-only scope, or required GitHub deployment approval. A failed
+check still reports UNKNOWN, never that a source is missing.

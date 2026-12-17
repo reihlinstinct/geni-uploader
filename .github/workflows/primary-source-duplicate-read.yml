@@ -20,6 +20,11 @@ on:
         required: false
         default: false
         type: boolean
+      include_account_failure_detail:
+        description: Add bounded encrypted account-list failure detail (requires stage flag)
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
   actions: read
@@ -55,6 +60,7 @@ jobs:
           RECONCILE_CONFIG_SHA256: ${{ inputs.config_sha256 }}
           RECONCILE_CONFIRM: ${{ inputs.confirm }}
           RECONCILE_INCLUDE_FAILURE_STAGE: ${{ inputs.include_failure_stage }}
+          RECONCILE_INCLUDE_ACCOUNT_FAILURE_DETAIL: ${{ inputs.include_account_failure_detail }}
           RECONCILE_CONFIG_JSON: ${{ secrets.PRIMARY_SOURCE_DUPLICATE_READ_JSON }}
           GENI_OAUTH_REFRESH_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
           GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}

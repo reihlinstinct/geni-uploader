@@ -1,8 +1,10 @@
 import copy
 import hashlib
+import io
 import json
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
@@ -230,6 +232,82 @@ class PrimaryDuplicates(unittest.TestCase):
                         self.assertEqual(result['failure_stage'], stage)
                     else:
                         self.assertNotIn('failure_stage', result)
+
+    def test_account_failure_diagnostics_are_opt_in_bounded_and_sealed_only(self):
+        secret = 'synthetic private error, not for evidence'
+        last = r.page_route(r.ACCOUNT_LIST, 2)
+        raw = r.gate.canonical(config_data()).decode()
+
+        class Response(io.BytesIO):
+            status = 200
+
+            def __init__(self, value):
+                super().__init__(value)
+                self.headers = {}
+
+        for variant, expected in (("http", ('HTTP_ERROR', 403, 5)),
+                                  ("transport", ('TRANSPORT', None, 5)),
+                                  ("redirect", ('REDIRECT_BLOCKED', 302, 5)),
+                                  ("json", ('INVALID_JSON', 200, 5)),
+                                  ("listing", ('LIST_VALIDATION', 200, 5)),
+                                  ("good", None), ("profile", None)):
+            for detailed in (False, True):
+                with self.subTest(variant=variant, detailed=detailed), tempfile.TemporaryDirectory() as td:
+                    routes = full_routes(); paths = []; sealed = {}
+
+                    class Opener:
+                        def open(self, req, timeout, variant=variant, routes=routes, paths=paths):
+                            assert timeout == 30 and req.get_method() == 'GET'
+                            route = req.full_url.removeprefix('https://www.geni.com')
+                            paths.append(route)
+                            if route == r.page_route(PROFILE_LIST, 1) and variant == 'profile':
+                                raise urllib.error.HTTPError(req.full_url, 403, secret, {}, None)
+                            if route == last:
+                                if variant == 'http':
+                                    raise urllib.error.HTTPError(req.full_url, 403, secret, {}, io.BytesIO(secret.encode()))
+                                if variant == 'redirect':
+                                    raise r.RedirectBlocked(302)
+                                if variant == 'transport':
+                                    raise urllib.error.URLError(secret)
+                                if variant == 'json':
+                                    return Response(secret.encode())
+                                if variant == 'listing':
+                                    return Response(r.gate.canonical({'results': [], 'unexpected': secret}))
+                            return Response(r.gate.canonical(routes[route]))
+
+                    env = {'RECONCILE_CONFIG_JSON': raw, 'RECONCILE_CONFIG_SHA256': digest(raw),
+                           'RECONCILE_OUTPUT_DIR': str(Path(td)/'out'), 'GITHUB_RUN_ID': '42', 'GITHUB_SHA': 'b'*40}
+                    with patch.object(r, 'envelope'), patch.object(r.primary, 'admission'):
+                        def execute_case(opener, env=env, sealed=sealed, detailed=detailed):
+                            return r.execute(env, None, clock=lambda: 0, include_failure_stage=True,
+                                include_account_failure_detail=detailed,
+                                factory=lambda c, t: r.Reader(c, t, opener=opener, sleep=lambda _: None, wallclock=lambda: 0),
+                                seal=lambda _, value, path: sealed.update({path.name: r.gate.canonical(value)}))
+                        if variant == 'good':
+                            self.assertTrue(execute_case(Opener()))
+                        else:
+                            with self.assertRaises((r.gate.Blocked, urllib.error.URLError, json.JSONDecodeError)):
+                                execute_case(Opener())
+                    self.assertEqual(sealed['preflight.age'], b'{"preflight":true}')
+                    evidence = sealed['source-duplicates.age']; report = json.loads(evidence)
+                    self.assertNotIn(secret.encode(), evidence)
+                    self.assertNotIn(r.ACCOUNT_LIST.encode(), evidence)
+                    if variant != 'good':
+                        self.assertEqual(report['phase'], 'UNKNOWN')
+                        self.assertNotIn('outcomes', report)
+                    self.assertEqual(report['calls'], len(paths))
+                    self.assertEqual(len(paths), {'profile': 3, 'good': 6}.get(variant, 5))
+                    self.assertEqual(report['writes'], 0)
+                    if detailed and expected is not None:
+                        self.assertEqual(report['account_failure_detail'], dict(zip(
+                            ('response_class', 'http_status', 'get_attempt'), expected, strict=True)))
+                    else:
+                        self.assertNotIn('account_failure_detail', report)
+
+    def test_account_detail_requires_explicit_stage_opt_in_before_any_read(self):
+        with patch.object(r, 'envelope') as envelope, self.assertRaises(r.gate.Blocked):
+            r.execute({}, None, include_account_failure_detail=True)
+        envelope.assert_not_called()
 
     def test_production_entry_point_keeps_label_default_off_and_prints_fixed_text(self):
         for value, expected in ((None, False), ('false', False), ('true', True)):
