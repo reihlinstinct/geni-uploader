@@ -15,6 +15,11 @@ on:
         description: READ_ONLY_PRIMARY_SOURCE_DUPLICATES
         required: true
         type: string
+      include_failure_stage:
+        description: Add one encrypted technical stage label on failure only
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
   actions: read
@@ -49,6 +54,7 @@ jobs:
           RECONCILE_EXECUTOR_SHA: ${{ inputs.executor_sha }}
           RECONCILE_CONFIG_SHA256: ${{ inputs.config_sha256 }}
           RECONCILE_CONFIRM: ${{ inputs.confirm }}
+          RECONCILE_INCLUDE_FAILURE_STAGE: ${{ inputs.include_failure_stage }}
           RECONCILE_CONFIG_JSON: ${{ secrets.PRIMARY_SOURCE_DUPLICATE_READ_JSON }}
           GENI_OAUTH_REFRESH_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
           GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}

@@ -23,6 +23,7 @@ MAX_PAGES = 15
 MAX_CANDIDATES = 10
 MAX_CALLS = 25
 MIN_CALL_INTERVAL_SECONDS = 30
+FAILURE_STAGES = frozenset({"SETUP", "IDENTITY", "PROFILE_LIST", "ACCOUNT_LIST", "MATCH_VALIDATION", "FINALIZATION"})
 
 
 def config(raw, digest, clock):
@@ -195,7 +196,8 @@ def scan_listing(reader, prefix, sources):
     raise gate.Blocked()
 
 
-def reconcile(c, reader):
+def reconcile(c, reader, *, mark_stage=lambda _: None):
+    mark_stage("IDENTITY")
     owner = single(reader.request('GET', '/api/profile?fields=id'))
     gate.require(owner.get('id') == c['owner_id'])
     target = single(reader.request('GET', '/api/profile-g' + c['target_guid'] + '?fields=' + FIELDS))
@@ -204,8 +206,11 @@ def reconcile(c, reader):
         snapshot.identity(target, {'owner': c['target_id'], 'expect_name': c['expect_name']})
     except snapshot.Blocked:
         raise gate.Blocked() from None
+    mark_stage("PROFILE_LIST")
     target_hits, target_titles, target_counts = scan_listing(reader, '/api/'+c['target_id']+'/documents', c['sources'])
+    mark_stage("ACCOUNT_LIST")
     owner_hits, owner_titles, owner_counts = scan_listing(reader, ACCOUNT_LIST, c['sources'])
+    mark_stage("MATCH_VALIDATION")
     gate.require(all(owner_hits[oid] == target_hits[oid] for oid in owner_hits.keys() & target_hits.keys()))
     hits = target_hits | owner_hits
     gate.require(len(hits) <= MAX_CANDIDATES)
@@ -247,7 +252,7 @@ def encrypt(recipient, value, path):
                    check=True, capture_output=True, env={'PATH': os.environ.get('PATH', '/usr/bin:/bin')})
 
 
-def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt):
+def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_failure_stage=False):
     envelope(env, get)
     c = config(env['RECONCILE_CONFIG_JSON'], env['RECONCILE_CONFIG_SHA256'], clock)
     token = env.get('GENI_ACCESS_TOKEN', '')
@@ -259,13 +264,25 @@ def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt):
     bindings = {'run_id': env['GITHUB_RUN_ID'], 'run_attempt': 1, 'executor_sha': env['GITHUB_SHA'],
                 'config_sha256': env['RECONCILE_CONFIG_SHA256'], 'writes': 0, 'recreate_allowed': False}
     reader = None
+    stage = "SETUP"
+
+    def mark_stage(value):
+        nonlocal stage
+        gate.require(value in FAILURE_STAGES)
+        stage = value
+
     try:
         reader = factory(c, token)
-        outcome = reconcile(c, reader)
+        outcome = reconcile(c, reader, mark_stage=mark_stage)
+        stage = "FINALIZATION"
         gate.require(clock() < c['expires_at'])
     except Exception:
         # Never preserve partial raw matches or claim absence on incomplete work.
-        seal(c['recipient'], bindings | {'phase': 'UNKNOWN', 'calls': reader.calls if reader is not None else 0}, temp / 'source-duplicates.age')
+        failure = {'phase': 'UNKNOWN', 'calls': reader.calls if reader is not None else 0}
+        # An explicitly opted-in run adds one static label to encrypted failure evidence.
+        if include_failure_stage:
+            failure['failure_stage'] = stage
+        seal(c['recipient'], bindings | failure, temp / 'source-duplicates.age')
         raise
     else:
         seal(c['recipient'], bindings | outcome | {'calls': reader.calls}, temp / 'source-duplicates.age')
@@ -275,7 +292,8 @@ def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt):
 def main():
     try:
         env = os.environ
-        execute(env, lambda path: primary.github_get(env['GITHUB_TOKEN'], path))
+        execute(env, lambda path: primary.github_get(env['GITHUB_TOKEN'], path),
+                include_failure_stage=env.get('RECONCILE_INCLUDE_FAILURE_STAGE') == 'true')
     except Exception:  # noqa: BLE001 - fixed diagnostic, never print raw responses or errors
         print('primary source duplicate read stopped; outcome unknown; no writes')
         return 1
