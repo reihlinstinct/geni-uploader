@@ -54,3 +54,14 @@ Design: accept exactly {"results": []} on page 1 as a terminal empty collection.
 No other keys, later page, nonempty rows, links, error or metadata are admitted
 by this compatibility branch. The normal documented page checks stay unchanged.
 This only advances read-only inspection; it grants no recreation or journal reset.
+
+
+### Separate protected primary duplicate check
+
+The protected primary duplicate workflow defaults `RECONCILE_INCLUDE_FAILURE_STAGE`
+to false. Explicitly enabling it for an approved diagnostic check adds one
+fixed stage label to the encrypted failure artifact only. It does not add any
+request, URL, HTTP status, response data, document ID, or raw exception to
+the artifact or logs. It leaves the one-day retention, the GET-only scope,
+and the required GitHub deployment approval unchanged. A failed check still
+reports UNKNOWN, never that a source is missing.

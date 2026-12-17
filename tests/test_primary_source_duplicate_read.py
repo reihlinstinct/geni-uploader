@@ -205,8 +205,12 @@ class PrimaryDuplicates(unittest.TestCase):
                     sealed = {}
 
                     class Failure(Fake):
+                        def __init__(self, routes, failing_path):
+                            super().__init__(routes)
+                            self.failing_path = failing_path
+
                         def request(self, method, path):
-                            if path == failure:
+                            if path == self.failing_path:
                                 self.calls += 1
                                 raise RuntimeError(secret_error)
                             return super().request(method, path)
@@ -214,8 +218,8 @@ class PrimaryDuplicates(unittest.TestCase):
                     env = {'RECONCILE_CONFIG_JSON': raw, 'RECONCILE_CONFIG_SHA256': digest(raw),
                            'RECONCILE_OUTPUT_DIR': str(Path(root)/'out'), 'GITHUB_RUN_ID': '42', 'GITHUB_SHA': 'b'*40}
                     with patch.object(r, 'envelope'), patch.object(r.primary, 'admission'), self.assertRaises(RuntimeError):
-                        r.execute(env, None, clock=lambda: 0, factory=lambda *_: Failure(routes),
-                                  seal=lambda _, value, path: sealed.update({path.name: r.gate.canonical(value)}),
+                        r.execute(env, None, clock=lambda: 0, factory=lambda *_, fixture_routes=routes, failing_path=failure: Failure(fixture_routes, failing_path),
+                                  seal=lambda _, value, path, sink=sealed: sink.update({path.name: r.gate.canonical(value)}),
                                   include_failure_stage=enable)
                     evidence = sealed['source-duplicates.age']
                     self.assertNotIn(secret_error.encode(), evidence)
