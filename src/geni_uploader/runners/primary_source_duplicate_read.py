@@ -80,6 +80,15 @@ def envelope(env, get):
                  and b['branch_policies'][0] == dict(b['branch_policies'][0], name='master', type='branch'))
 
 
+def http_status(value):
+    return value if type(value) is int and 100 <= value <= 599 else None
+
+
+class RedirectBlocked(gate.Blocked):
+    def __init__(self, status):
+        self.status = http_status(status)
+
+
 class Reader:
     """Closed request language, one use per path, bounded paced GETs only."""
     def __init__(self, c, token, *, opener=None, clock=time.monotonic, sleep=time.sleep, wallclock=time.time):
@@ -87,9 +96,11 @@ class Reader:
         self.clock, self.sleep, self.wallclock = clock, sleep, wallclock
         self.seen = set(); self.candidates = set(); self.last = None; self.calls = 0
         class NoRedirect(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self, *_args):
-                raise gate.Blocked()
+            def redirect_request(self, _req, _fp, code, _msg, _headers, _newurl):
+                raise RedirectBlocked(code) from None
         self.opener = opener or urllib.request.build_opener(NoRedirect())
+        self.account_diagnostics_enabled = False
+        self.account_diagnostic = None
 
     def request(self, method, path, body=None):
         fixed = {'/api/profile?fields=id', '/api/profile-g' + self.c['target_guid'] + '?fields=' + FIELDS}
@@ -100,6 +111,9 @@ class Reader:
                 allowed.add(page_route(prefix, page))
         for oid in self.candidates:
             allowed.add('/api/' + oid + '?fields=' + DOC_FIELDS)
+        diagnose = self.account_diagnostics_enabled and path.startswith(ACCOUNT_LIST + '?')
+        if diagnose:
+            self.account_diagnostic = ('NOT_ATTEMPTED', None, None)
         gate.require(method == 'GET' and body is None and path in allowed
                      and path not in self.seen and len(self.seen) < MAX_CALLS
                      and self.wallclock() < self.c['expires_at'])
@@ -111,14 +125,38 @@ class Reader:
         request = urllib.request.Request('https://www.geni.com' + path,
                                         headers={'Authorization': 'Bearer ' + self.token}, method='GET')
         self.calls += 1
+        status = None
+        if diagnose:
+            self.account_diagnostic = ('OTHER', None, self.calls)
         try:
             with self.opener.open(request, timeout=30) as r:
+                if diagnose:
+                    status = http_status(getattr(r, 'status', None))
+                    self.account_diagnostic = ('RESPONSE_POLICY', status, self.calls)
                 raw = r.read(2_000_001)
                 gate.require(len(raw) <= 2_000_000)
                 gate.require(getattr(r, 'status', None) == 200 and not r.headers.get('Location') and not r.headers.get('Link'))
-                return json.loads(raw)
-        except urllib.error.HTTPError:
+                parsed = json.loads(raw)
+                if diagnose:
+                    # An admitted JSON response may still fail the strict listing checks.
+                    self.account_diagnostic = ('LIST_VALIDATION', status, self.calls)
+                return parsed
+        except RedirectBlocked as exc:
+            if diagnose:
+                self.account_diagnostic = ('REDIRECT_BLOCKED', exc.status, self.calls)
             raise gate.Blocked() from None
+        except urllib.error.HTTPError as exc:
+            if diagnose:
+                self.account_diagnostic = ('HTTP_ERROR', http_status(exc.code), self.calls)
+            raise gate.Blocked() from None
+        except OSError:
+            if diagnose:
+                self.account_diagnostic = ('TRANSPORT', status, self.calls)
+            raise
+        except (json.JSONDecodeError, UnicodeError):
+            if diagnose:
+                self.account_diagnostic = ('INVALID_JSON', status, self.calls)
+            raise
 
     def admit_document(self, oid):
         gate.require(type(oid) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', oid)
@@ -252,7 +290,9 @@ def encrypt(recipient, value, path):
                    check=True, capture_output=True, env={'PATH': os.environ.get('PATH', '/usr/bin:/bin')})
 
 
-def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_failure_stage=False):
+def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_failure_stage=False,
+            include_account_failure_detail=False):
+    gate.require(not include_account_failure_detail or include_failure_stage)
     envelope(env, get)
     c = config(env['RECONCILE_CONFIG_JSON'], env['RECONCILE_CONFIG_SHA256'], clock)
     token = env.get('GENI_ACCESS_TOKEN', '')
@@ -273,15 +313,23 @@ def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_
 
     try:
         reader = factory(c, token)
+        if include_account_failure_detail:
+            reader.account_diagnostics_enabled = True
         outcome = reconcile(c, reader, mark_stage=mark_stage)
         stage = "FINALIZATION"
         gate.require(clock() < c['expires_at'])
     except Exception:
         # Never preserve partial raw matches or claim absence on incomplete work.
         failure = {'phase': 'UNKNOWN', 'calls': reader.calls if reader is not None else 0}
-        # An explicitly opted-in run adds one static label to encrypted failure evidence.
+        # Write only opted-in, bounded fields to encrypted failure evidence.
         if include_failure_stage:
             failure['failure_stage'] = stage
+        if include_account_failure_detail and stage == 'ACCOUNT_LIST':
+            detail = getattr(reader, 'account_diagnostic', None)
+            if detail is not None:
+                response_class, status, ordinal = detail
+                failure['account_failure_detail'] = {'response_class': response_class,
+                                                     'http_status': status, 'get_attempt': ordinal}
         seal(c['recipient'], bindings | failure, temp / 'source-duplicates.age')
         raise
     else:
@@ -293,7 +341,8 @@ def main():
     try:
         env = os.environ
         execute(env, lambda path: primary.github_get(env['GITHUB_TOKEN'], path),
-                include_failure_stage=env.get('RECONCILE_INCLUDE_FAILURE_STAGE') == 'true')
+                include_failure_stage=env.get('RECONCILE_INCLUDE_FAILURE_STAGE') == 'true',
+                include_account_failure_detail=env.get('RECONCILE_INCLUDE_ACCOUNT_FAILURE_DETAIL') == 'true')
     except Exception:  # noqa: BLE001 - fixed diagnostic, never print raw responses or errors
         print('primary source duplicate read stopped; outcome unknown; no writes')
         return 1
