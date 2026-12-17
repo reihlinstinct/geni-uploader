@@ -176,6 +176,71 @@ class PrimaryDuplicates(unittest.TestCase):
         self.assertEqual(json.loads(report)['outcomes'][0]['candidate_count'], 1)
         self.assertEqual(json.loads(report)['outcomes'][0]['matches'], [])
 
+    def test_five_calls_cannot_distinguish_profile_account_or_match_failure(self):
+        raw = r.gate.canonical(config_data()).decode()
+
+        def p(page):
+            return r.page_route(PROFILE_LIST, page)
+
+        def a(page):
+            return r.page_route(r.ACCOUNT_LIST, page)
+
+        def row(index):
+            return {'id': f'document-{index}', 'title': 'Fixture unrelated'}
+
+        fixture = full_routes
+        secret_error = 'synthetic sensitive response, never log or seal'
+        details = '/api/document-9?fields=' + r.DOC_FIELDS
+        cases = [
+            ('PROFILE_LIST', {p(1): {'page': 1, 'total_count': 3, 'next_page': '?page=2', 'results': [row(1)]},
+                              p(2): {'page': 2, 'total_count': 3, 'next_page': '?page=3', 'results': [row(2)]}}, p(3)),
+            ('ACCOUNT_LIST', {}, a(2)),
+            ('MATCH_VALIDATION', {a(1): {'results': [fixture()[a(2)]['results'][0]], 'total_count': 1}}, details),
+        ]
+        for stage, updates, failure in cases:
+            for enable in (False, True):
+                with self.subTest(stage=stage, enable=enable), tempfile.TemporaryDirectory() as root:
+                    routes = fixture() | updates
+                    routes.pop(failure, None)
+                    sealed = {}
+
+                    class Failure(Fake):
+                        def __init__(self, routes, failing_path):
+                            super().__init__(routes)
+                            self.failing_path = failing_path
+
+                        def request(self, method, path):
+                            if path == self.failing_path:
+                                self.calls += 1
+                                raise RuntimeError(secret_error)
+                            return super().request(method, path)
+
+                    env = {'RECONCILE_CONFIG_JSON': raw, 'RECONCILE_CONFIG_SHA256': digest(raw),
+                           'RECONCILE_OUTPUT_DIR': str(Path(root)/'out'), 'GITHUB_RUN_ID': '42', 'GITHUB_SHA': 'b'*40}
+                    with patch.object(r, 'envelope'), patch.object(r.primary, 'admission'), self.assertRaises(RuntimeError):
+                        r.execute(env, None, clock=lambda: 0, factory=lambda *_, fixture_routes=routes, failing_path=failure: Failure(fixture_routes, failing_path),
+                                  seal=lambda _, value, path, sink=sealed: sink.update({path.name: r.gate.canonical(value)}),
+                                  include_failure_stage=enable)
+                    evidence = sealed['source-duplicates.age']
+                    self.assertNotIn(secret_error.encode(), evidence)
+                    result = json.loads(evidence)
+                    self.assertEqual((result['phase'], result['calls'], result['writes']), ('UNKNOWN', 5, 0))
+                    self.assertNotIn('outcomes', result)
+                    if enable:
+                        self.assertEqual(result['failure_stage'], stage)
+                    else:
+                        self.assertNotIn('failure_stage', result)
+
+    def test_production_entry_point_keeps_label_default_off_and_prints_fixed_text(self):
+        for value, expected in ((None, False), ('false', False), ('true', True)):
+            env = {'RECONCILE_INCLUDE_FAILURE_STAGE': value} if value is not None else {}
+            with (self.subTest(value=value), patch.dict(r.os.environ, env, clear=True),
+                  patch.object(r, 'execute', side_effect=RuntimeError('private fixture error')) as execute,
+                  patch('builtins.print') as log):
+                self.assertEqual(r.main(), 1)
+            self.assertIs(execute.call_args.kwargs['include_failure_stage'], expected)
+            log.assert_called_once_with('primary source duplicate read stopped; outcome unknown; no writes')
+
     def test_factory_failure_seals_unknown_and_zero_calls(self):
         raw = r.gate.canonical(config_data()).decode(); sealed = {}
 

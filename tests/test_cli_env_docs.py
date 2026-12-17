@@ -81,6 +81,7 @@ ENV_DOCS = {
         'UNION_CHILD_CONFIG_JSON', 'UNION_CHILD_CONFIG_SHA256', 'UNION_CHILD_CONFIRM',
         'UNION_CHILD_DEBUG', 'UNION_CHILD_EXECUTOR_SHA', 'UNION_CHILD_OUTPUT_DIR',
         'UNION_CHILD_TREE_PAT')},
+    'RECONCILE_INCLUDE_FAILURE_STAGE': ['docs/source-read-reconcile.md'],
     'RELATIVE_MODE': ['docs/protected-profile-name-update.md'],
     **{key: ['docs/protected-relative-siblings.md'] for key in (
         'RELATIVE_CONFIG_JSON', 'RELATIVE_CONFIG_SHA256', 'RELATIVE_EXECUTOR_SHA',
