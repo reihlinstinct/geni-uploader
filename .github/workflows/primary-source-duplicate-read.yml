@@ -26,7 +26,8 @@ jobs:
     if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.confirm == 'READ_ONLY_PRIMARY_SOURCE_DUPLICATES' }}
     environment: secondary-readonly-evidence
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Keep room for up to 25 paced GETs and encrypted final evidence writing.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

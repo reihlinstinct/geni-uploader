@@ -68,7 +68,7 @@ class PrimaryDuplicates(unittest.TestCase):
         self.assertEqual(result['phase'], 'READ_ONLY_COMPLETE')
         self.assertEqual(result['target'], {'pages': 1, 'rows': 0})
         self.assertEqual(result['account'], {'pages': 2, 'rows': 3})
-        self.assertIn('&fields=id,source_url,title', reader.paths[3])
+        self.assertEqual(reader.paths[3], '/api/user/uploaded-documents?page=1&per_page=50')
         self.assertEqual(reader.admitted, {'document-9'})
         self.assertEqual([o['state'] for o in result['outcomes']], ['EXACT_UNTAGGED']+
                          ['NOT_OBSERVED_IN_COMPLETE_VISIBLE_LISTS']*4)
@@ -116,6 +116,19 @@ class PrimaryDuplicates(unittest.TestCase):
                     r.reconcile(config_data(), reader)
                 self.assertFalse(reader.admitted)
 
+    def test_identical_repeat_is_unknown_instead_of_claiming_absence(self):
+        routes = full_routes()
+        first, second = (r.page_route(r.ACCOUNT_LIST, i) for i in (1, 2))
+        routes[second]['results'].append(copy.deepcopy(routes[first]['results'][0]))
+        with self.assertRaises(r.gate.Blocked):
+            r.reconcile(config_data(), Fake(routes))
+
+    def test_minimal_next_page_link_uses_fixed_page_size(self):
+        routes = full_routes()
+        routes[r.page_route(r.ACCOUNT_LIST, 1)]['next_page'] = '?page=2'
+        result = r.reconcile(config_data(), Fake(routes))
+        self.assertEqual(result['outcomes'][0]['state'], 'EXACT_UNTAGGED')
+
     def test_uncertain_count_full_page_and_page_cap_have_no_absence_result(self):
         rows = [{'id': f'document-{i+100}', 'title': 'Irrelevant'} for i in range(50)]
         route = r.page_route(PROFILE_LIST, 1)
@@ -128,7 +141,9 @@ class PrimaryDuplicates(unittest.TestCase):
         routes = full_routes(); routes['/api/document-9?fields='+r.DOC_FIELDS]['tags'] = ['odd']
         hit = r.reconcile(config_data(), Fake(routes))['outcomes'][0]
         self.assertEqual(hit['state'], 'AMBIGUOUS_OR_METADATA_MISMATCH')
-        self.assertIsNone(hit['matches'][0]['target_tagged'])
+        self.assertEqual(hit['matches'], [])
+        self.assertEqual(hit['candidate_count'], 1)
+        self.assertNotIn('document-9', json.dumps(hit))
 
     def test_failed_run_seals_only_unknown_binding_and_counts(self):
         c = config_data(); raw = r.gate.canonical(c).decode(); sealed = {}
@@ -145,6 +160,38 @@ class PrimaryDuplicates(unittest.TestCase):
                                        'config_sha256', 'writes', 'recreate_allowed'})
         self.assertFalse(report['recreate_allowed'])
 
+    def test_serialized_ambiguous_evidence_retains_counts_only(self):
+        raw = r.gate.canonical(config_data()).decode(); sealed = {}
+        routes = full_routes()
+        routes['/api/document-9?fields='+r.DOC_FIELDS]['description'] = 'Different private metadata'
+        with tempfile.TemporaryDirectory() as root:
+            env = {'RECONCILE_CONFIG_JSON': raw, 'RECONCILE_CONFIG_SHA256': digest(raw),
+                   'RECONCILE_OUTPUT_DIR': str(Path(root)/'out'), 'GITHUB_RUN_ID': '42', 'GITHUB_SHA': 'b'*40}
+            with patch.object(r, 'envelope'), patch.object(r.primary, 'admission'):
+                self.assertTrue(r.execute(env, None, clock=lambda: 0, factory=lambda *_: Fake(routes),
+                                          seal=lambda _, val, path: sealed.update({path.name: r.gate.canonical(val)})))
+        report = sealed['source-duplicates.age']
+        self.assertNotIn(b'document-9', report)
+        self.assertNotIn(b'Different private metadata', report)
+        self.assertEqual(json.loads(report)['outcomes'][0]['candidate_count'], 1)
+        self.assertEqual(json.loads(report)['outcomes'][0]['matches'], [])
+
+    def test_factory_failure_seals_unknown_and_zero_calls(self):
+        raw = r.gate.canonical(config_data()).decode(); sealed = {}
+
+        def failing_factory(*_):
+            raise r.gate.Blocked()
+
+        with tempfile.TemporaryDirectory() as root:
+            env = {'RECONCILE_CONFIG_JSON': raw, 'RECONCILE_CONFIG_SHA256': digest(raw),
+                   'RECONCILE_OUTPUT_DIR': str(Path(root)/'out'), 'GITHUB_RUN_ID': '42', 'GITHUB_SHA': 'b'*40}
+            with patch.object(r, 'envelope'), patch.object(r.primary, 'admission'), self.assertRaises(r.gate.Blocked):
+                r.execute(env, None, clock=lambda: 0, factory=failing_factory,
+                          seal=lambda _, val, path: sealed.update({path.name: copy.deepcopy(val)}))
+        self.assertEqual(sealed['source-duplicates.age']['phase'], 'UNKNOWN')
+        self.assertEqual(sealed['source-duplicates.age']['calls'], 0)
+        self.assertNotIn('outcomes', sealed['source-duplicates.age'])
+
     def test_unbound_or_wrong_sized_config_never_admits(self):
         c = config_data(); raw = r.gate.canonical(c).decode()
         self.assertEqual(r.config(raw, digest(raw), lambda: 0), c)
@@ -159,7 +206,7 @@ class PrimaryDuplicates(unittest.TestCase):
         reader = r.Reader(config_data(), 'fixture', opener=None, wallclock=lambda: 0)
         for method, route in [('POST', OWNER_PATH), ('GET','/api/document-1?fields='+r.DOC_FIELDS),
                               ('GET','/api/profile-990003/documents?page=1&per_page=50'),
-                              ('GET','/api/user/uploaded-documents?page=1&per_page=50')]:
+                              ('GET','/api/user/uploaded-documents?page=1&per_page=50&fields=id')]:
             with self.assertRaises(r.gate.Blocked):
                 reader.request(method, route)
         self.assertEqual(reader.calls, 0)

@@ -17,7 +17,6 @@ from geni_uploader.runners import primary_household_read as primary
 WORKFLOW = '.github/workflows/primary-source-duplicate-read.yml'
 FIELDS = 'id,guid,first_name,middle_name,last_name'
 ACCOUNT_LIST = '/api/user/uploaded-documents'
-ACCOUNT_FIELDS = 'id,source_url,title'
 CONFIRM = 'READ_ONLY_PRIMARY_SOURCE_DUPLICATES'
 DOC_FIELDS = 'id,title,source_url,description,tags'
 MAX_PAGES = 15
@@ -137,8 +136,9 @@ def single(value):
 
 
 def page_route(prefix, page):
-    route = f'{prefix}?page={page}&per_page=50'
-    return route + '&fields=' + ACCOUNT_FIELDS if prefix == ACCOUNT_LIST else route
+    # Both list endpoints use their recorded pagination contract, not an
+    # unverified field projection. Only id, source_url and title are inspected.
+    return f'{prefix}?page={page}&per_page=50'
 
 
 def scan_listing(reader, prefix, sources):
@@ -168,7 +168,10 @@ def scan_listing(reader, prefix, sources):
             gate.require(type(row) is dict and 'error' not in row)
             oid, url, title = row.get('id'), row.get('source_url', ''), row.get('title')
             gate.require(type(oid) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', oid)
-                         and type(url) is str and type(title) is str and oid not in seen)
+                         and type(url) is str and type(title) is str)
+            # Even an identical repeat means paging shifted: another row
+            # may have been lost. Return UNKNOWN, never claim absence.
+            gate.require(oid not in seen)
             seen.add(oid)
             if url in urls:
                 matches[oid] = (url, title)
@@ -187,8 +190,7 @@ def scan_listing(reader, prefix, sources):
                      and parsed.path == prefix and not parsed.fragment)
         pairs = urllib.parse.parse_qsl(parsed.query, strict_parsing=True)
         gate.require(len(pairs) == len(dict(pairs)))
-        query = dict(pairs); fields = query.pop('fields', None)
-        gate.require(fields is None or (prefix == ACCOUNT_LIST and fields == ACCOUNT_FIELDS))
+        query = dict(pairs)
         gate.require(query in ({'page': str(page + 1)}, {'page': str(page + 1), 'per_page': '50'}))
     raise gate.Blocked()
 
@@ -232,7 +234,9 @@ def reconcile(c, reader):
         if (len(found) == 1 and found[0]['title_matches'] and found[0]['description_matches']
                 and found[0]['target_tagged'] is not None):
             state = 'EXACT_TAGGED' if found[0]['target_tagged'] else 'EXACT_UNTAGGED'
-        outcomes.append({'slot': ix, 'state': state, 'matches': found,
+        exact = state in {'EXACT_TAGGED', 'EXACT_UNTAGGED'}
+        outcomes.append({'slot': ix, 'state': state, 'matches': found if exact else [],
+                         'candidate_count': len(found),
                          'title_only_collision': ix in (target_titles | owner_titles)})
     return {'phase': 'READ_ONLY_COMPLETE', 'identity': 'pass', 'target': target_counts,
             'account': owner_counts, 'outcomes': outcomes}
@@ -254,13 +258,14 @@ def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt):
     seal(c['recipient'], {'preflight': True}, temp / 'preflight.age')
     bindings = {'run_id': env['GITHUB_RUN_ID'], 'run_attempt': 1, 'executor_sha': env['GITHUB_SHA'],
                 'config_sha256': env['RECONCILE_CONFIG_SHA256'], 'writes': 0, 'recreate_allowed': False}
-    reader = factory(c, token)
+    reader = None
     try:
+        reader = factory(c, token)
         outcome = reconcile(c, reader)
         gate.require(clock() < c['expires_at'])
     except Exception:
         # Never preserve partial raw matches or claim absence on incomplete work.
-        seal(c['recipient'], bindings | {'phase': 'UNKNOWN', 'calls': reader.calls}, temp / 'source-duplicates.age')
+        seal(c['recipient'], bindings | {'phase': 'UNKNOWN', 'calls': reader.calls if reader is not None else 0}, temp / 'source-duplicates.age')
         raise
     else:
         seal(c['recipient'], bindings | outcome | {'calls': reader.calls}, temp / 'source-duplicates.age')
