@@ -189,7 +189,28 @@ def ready_primary_pair(env):
     print('source-gate: readiness-enabled:pass')
     print('source-gate: primary-readiness-attestation:pass')
     print('source-gate: primary-final-custody-owner-binding:start')
-    code, _ = custody.verdict(raw, token)
+    code, diagnostic = custody.verdict(raw, token)
+    if code != 0:
+        # Never print the returned text. Only exact known constants select a
+        # fixed reason code; unknown/new diagnostics remain redacted.
+        if type(diagnostic) is str and diagnostic == 'custody-preflight: refuse (owner binding lookup failed)':
+            print('source-gate: primary-final-custody-owner-binding:refuse:owner_lookup_failed')
+        elif type(diagnostic) is str and diagnostic == 'custody-preflight: refuse (access token owner does not match attested owner)':
+            print('source-gate: primary-final-custody-owner-binding:refuse:owner_mismatch')
+        elif type(diagnostic) is str and diagnostic == 'custody-preflight: refuse (bundle write transaction is not final)':
+            print('source-gate: primary-final-custody-owner-binding:refuse:bundle_not_final')
+        elif type(diagnostic) is str and diagnostic == 'custody-preflight: refuse (bundle fields are not the exact final form)':
+            print('source-gate: primary-final-custody-owner-binding:refuse:bundle_fields_invalid')
+        elif type(diagnostic) is str and diagnostic == 'custody-preflight: refuse (attestation shape is not the reviewed form)':
+            print('source-gate: primary-final-custody-owner-binding:refuse:attestation_shape_invalid')
+        elif type(diagnostic) is str and diagnostic == 'custody-preflight: refuse (attestation owner node is malformed)':
+            print('source-gate: primary-final-custody-owner-binding:refuse:attestation_owner_invalid')
+        elif type(diagnostic) is str and diagnostic == 'custody-preflight: refuse (attestation merge status is not a known value)':
+            print('source-gate: primary-final-custody-owner-binding:refuse:attestation_merge_status_invalid')
+        elif type(diagnostic) is str and diagnostic == 'custody-preflight: refuse (attestation observation time is not a valid past timestamp)':
+            print('source-gate: primary-final-custody-owner-binding:refuse:attestation_time_invalid')
+        else:
+            print('source-gate: primary-final-custody-owner-binding:refuse:unclassified_refusal')
     require(code == 0)
     print('source-gate: primary-final-custody-owner-binding:pass')
     return token
