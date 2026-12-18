@@ -317,8 +317,10 @@ def encrypt(recipient, value, path):
 
 def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_failure_stage=False,
             include_account_failure_detail=False, include_validation_rule=False):
-    gate.require(not include_account_failure_detail or include_failure_stage)
-    gate.require(not include_validation_rule or include_account_failure_detail)
+    if include_account_failure_detail and not include_failure_stage:
+        raise gate.Blocked("include_account_failure_detail requires include_failure_stage")
+    if include_validation_rule and not include_account_failure_detail:
+        raise gate.Blocked("include_validation_rule requires include_account_failure_detail")
     envelope(env, get)
     c = config(env['RECONCILE_CONFIG_JSON'], env['RECONCILE_CONFIG_SHA256'], clock)
     token = env.get('GENI_ACCESS_TOKEN', '')

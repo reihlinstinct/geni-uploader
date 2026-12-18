@@ -167,8 +167,11 @@ class PrimaryDuplicates(unittest.TestCase):
                     self.assertFalse(reader.admitted)
 
     def test_rule_label_cannot_be_requested_without_existing_detail_opt_in(self):
-        with self.assertRaises(r.gate.Blocked):
+        with patch.object(r, "envelope") as envelope, self.assertRaisesRegex(
+            r.gate.Blocked, "^include_validation_rule requires include_account_failure_detail$"
+        ):
             r.execute({}, None, include_validation_rule=True)
+        envelope.assert_not_called()
 
     def test_identical_repeat_is_unknown_instead_of_claiming_absence(self):
         routes = full_routes()
@@ -357,7 +360,9 @@ class PrimaryDuplicates(unittest.TestCase):
                         self.assertNotIn('account_failure_detail', report)
 
     def test_account_detail_requires_explicit_stage_opt_in_before_any_read(self):
-        with patch.object(r, 'envelope') as envelope, self.assertRaises(r.gate.Blocked):
+        with patch.object(r, 'envelope') as envelope, self.assertRaisesRegex(
+            r.gate.Blocked, '^include_account_failure_detail requires include_failure_stage$'
+        ):
             r.execute({}, None, include_account_failure_detail=True)
         envelope.assert_not_called()
 
