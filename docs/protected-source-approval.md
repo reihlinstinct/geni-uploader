@@ -257,3 +257,15 @@ encrypted. The SSH path stops if a repository-root `geni-upload-state.json`
 exists, rather than skipping a client state file. When the optional secret is
 absent, the existing HTTPS PLAN remains unchanged. RUN has no SSH mapping and
 continues to require its existing HTTPS configuration and native approval.
+
+### Protected PLAN pacing
+
+The separate live owner lookup is not tracked by the container's per-process
+limiter. Before launching the client for a protected PLAN, wait 60 seconds after
+owner binding. The recovered SSH path also enforces a 35-second floor between
+live client requests even if rate headers lower the client's adaptive interval. A
+longer server interval or cooldown wins. The older HTTPS fallback keeps the
+client's original adaptive spacing after the same initial gap. No identity,
+listing or package check is skipped; hitting HTTP 429 still stops without an
+automatic retry. If the job cannot complete within its existing timeout, no
+partial report qualifies. Protected RUN is not paced differently by this change.

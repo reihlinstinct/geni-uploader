@@ -25,6 +25,13 @@ def synthetic_owner(monkeypatch):
     monkeypatch.setattr(p.custody, 'live_owner', lambda _: 'profile-' + '99101')
 
 
+@pytest.fixture(autouse=True)
+def skip_real_owner_pause(monkeypatch):
+    settle = p.settle_plan_owner_lookup
+    monkeypatch.setattr(p, 'settle_plan_owner_lookup', lambda: None)
+    return settle
+
+
 def fixture(mode='plan'):
     c = {'schema': 1, 'private_repo_url': 'https://github.com/ZZ-owner/ZZ-data.git',
          'private_ref': 'ZZ-source', 'private_expect_sha': 'a' * 40,
@@ -621,3 +628,94 @@ def test_run_refuses_plan_ssh_key_without_side_effect(tmp_path):
     with pytest.raises(p.Blocked):
         p.operate(e, c, 'run', lambda *a, **k: pytest.fail('must not run'))
     assert not (temp / 'tree-token').exists() and not (temp / 'geni-token').exists()
+
+
+def test_ssh_plan_pacer_preserves_adaptation_and_fixed_argv(monkeypatch, tmp_path):
+    import runpy
+    import sys
+    wrapper = tmp_path / 'wrapper.py'
+    wrapper.write_text(p.SSH_PLAN_PACER)
+    client = tmp_path / 'synthetic.py'
+    client.write_text("""
+RATE_EVENTS = []
+_RATE = {'min_interval': 10.0, 'last': 0.0, 'retry_after': 91.0}
+
+def _pace():
+    RATE_EVENTS.append((_RATE['min_interval'], _RATE['retry_after']))
+
+def main():
+    _pace()
+    _RATE['min_interval'] = 5.0
+    _pace()
+    _RATE['min_interval'] = 61.0
+    _pace()
+    return 19
+""")
+    run = runpy.run_path
+    calls, scopes = [], []
+    def local_client(path, run_name):
+        calls.append((path, run_name))
+        scope = run(str(client), run_name=run_name)
+        scopes.append(scope)
+        return scope
+    monkeypatch.setattr(runpy, 'run_path', local_client)
+    manifest = '/run/source-package/ZZ.yaml'
+    argv = ['-c', '--token-file', '/run/geni-token', 'plan', '--manifest', manifest]
+    with monkeypatch.context() as m:
+        m.setattr(sys, 'argv', argv.copy())
+        with pytest.raises(SystemExit) as err:
+            run(str(wrapper))
+        assert err.value.code == 19
+    assert calls == [('/opt/geni_upload.py', 'geni_paced_plan')]
+    assert scopes[0]['RATE_EVENTS'] == [(35.0, 91.0), (35.0, 91.0), (61.0, 91.0)]
+    for changed in (['run', '--manifest', manifest], ['plan', '--manifest', '/tmp/ZZ.yaml'],
+                    ['plan', '--manifest', manifest, '--confirm', 'YES']):
+        with monkeypatch.context() as m:
+            m.setattr(sys, 'argv', argv[:3] + changed)
+            with pytest.raises(SystemExit, match='fixed read-only PLAN arguments required'):
+                run(str(wrapper))
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize('mode,plan_only', [('plan', True), ('run', False)])
+def test_plan_owner_delay_after_binding_before_client_only(monkeypatch, tmp_path, mode, plan_only):
+    c, e, _ = fixture(mode)
+    temp = tmp_path / mode
+    e['SOURCE_TEMP'] = str(temp)
+    order = []
+    def owner(_env):
+        order.append('owner')
+        return e['PRIMARY_SOURCE_TOKEN']
+    def call(args, **kwargs):
+        if args[0] == 'docker':
+            order.append('docker')
+            if mode == 'plan':
+                report = p.plan_report.report('plan')
+                report['complete'] = True
+                report['checks'] = dict.fromkeys(p.plan_report.CHECKS, 'pass')
+                (temp / 'plan/report.json').write_text(json.dumps(report))
+        return SimpleNamespace(returncode=0)
+    monkeypatch.setattr(p, 'ready_primary_pair', owner)
+    monkeypatch.setattr(p, 'settle_plan_owner_lookup', lambda: order.append(('sleep', p.PLAN_OWNER_SETTLE_SECONDS)))
+    assert p.operate(e, c, mode, call, plan_only=plan_only)
+    assert order == (['owner', ('sleep', 60), 'docker'] if mode == 'plan' else ['owner', 'docker'])
+    if mode == 'run':
+        assert p.SSH_PLAN_PACER not in p.command(c, mode, temp)
+
+
+def test_real_plan_settle_sleeps_literal_sixty(monkeypatch, capsys, skip_real_owner_pause):
+    slept = []
+    monkeypatch.setattr(p.time, 'sleep', slept.append)
+    skip_real_owner_pause()
+    assert slept == [60]
+    assert capsys.readouterr().out.splitlines() == [
+        'source-gate: plan-owner-cooldown:start', 'source-gate: plan-owner-cooldown:pass']
+
+
+def test_ssh_plan_pacer_is_python_argv_not_docker_option(tmp_path):
+    argv = p.ssh_plan_command(tmp_path, 'ZZ-manifest.yaml')
+    i = argv.index(p.IMAGE)
+    assert argv[i - 2:i] == ['--entrypoint', '/usr/local/bin/python']
+    assert argv[i + 1:] == ['-c', p.SSH_PLAN_PACER, '--token-file', '/run/geni-token',
+                            'plan', '--manifest', '/run/source-package/ZZ-manifest.yaml']
+    assert '--confirm' not in argv
