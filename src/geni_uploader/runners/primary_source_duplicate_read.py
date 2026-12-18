@@ -181,7 +181,8 @@ def page_route(prefix, page):
 
 
 LISTING_RULES = frozenset({
-    "ENVELOPE", "PAGE_SIZE", "TOTAL_VALUE", "PAGE_NUMBER", "ROW_ENVELOPE", "ROW_FIELDS",
+    "ENVELOPE_OBJECT", "ENVELOPE_ERROR_KEY", "ENVELOPE_KEYS", "ENVELOPE_RESULTS_LIST",
+    "PAGE_SIZE", "TOTAL_VALUE", "PAGE_NUMBER", "ROW_ENVELOPE", "ROW_FIELDS",
     "ROW_REPEAT", "CANDIDATE_LIMIT", "TOTAL_OVERFLOW", "NEXT_ALIAS", "END_COUNT",
     "NEXT_PRESENCE", "NEXT_ORIGIN", "NEXT_QUERY_KEYS", "NEXT_QUERY_VALUE", "PAGE_LIMIT",
     "NEXT_SYNTAX",
@@ -211,8 +212,10 @@ def scan_listing(reader, prefix, sources):
     for page in range(1, MAX_PAGES + 1):
         route = page_route(prefix, page)
         value = reader.request('GET', route)
-        listing_require("ENVELOPE", type(value) is dict and 'error' not in value and set(value) <= {'results', 'page', 'total_count', 'next_page', 'prev_page', 'next'}
-                     and type(value.get('results')) is list)
+        listing_require("ENVELOPE_OBJECT", type(value) is dict)
+        listing_require("ENVELOPE_ERROR_KEY", 'error' not in value)
+        listing_require("ENVELOPE_KEYS", set(value) <= {'results', 'page', 'total_count', 'next_page', 'prev_page', 'next'})
+        listing_require("ENVELOPE_RESULTS_LIST", type(value.get('results')) is list)
         rows = value['results']
         listing_require("PAGE_SIZE", len(rows) <= 50)
         if 'total_count' in value:
