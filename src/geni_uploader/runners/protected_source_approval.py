@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from geni_uploader.presentation import plan_report
 from geni_uploader.runners import custody_preflight as custody
+from geni_uploader.runners import source_plan_ssh
 
 IMAGE = 'ghcr.io/reihlinstinct/geni-uploader@sha256:4f01df330a07165c44c205fba0d27b1de4ad0a1c72d337cb44cc02da3c9a6f68'
 REPO = 'reihlinstinct/geni-uploader'
@@ -159,6 +161,19 @@ def command(c, mode, temp):
     return args
 
 
+def ssh_plan_command(temp, manifest):
+    # The SSH checkout already checked the ref pin. The existing image runs
+    # the same pinned client with no Git credential, repo checkout, or write argv.
+    return ['docker', 'run', '--rm', '--user', '0:0', '--tmpfs', '/work',
+            '-v', str(temp / 'source-package') + ':/run/source-package:ro',
+            '-v', str(temp / 'geni-token') + ':/run/geni-token:ro',
+            '-v', str(temp / 'plan') + ':/run/plan-report',
+            '-e', 'GENI_PLAN_REPORT=/run/plan-report/report.json',
+            '--workdir', '/work', '--entrypoint', '/usr/local/bin/python',
+            IMAGE, '/opt/geni_upload.py', '--token-file', '/run/geni-token',
+            'plan', '--manifest', '/run/source-package/' + manifest]
+
+
 def ready_primary_pair(env):
     """No legacy/missing bundle fallback; preserve the supplied pair unchanged.
 
@@ -201,13 +216,18 @@ def execute(env, get, clock, call=subprocess.run):
 
 
 def operate(env, c, mode, call, plan_only=False):
+    ssh_key = env.get('SOURCE_PLAN_SSH_KEY', '')
+    require(plan_only or not ssh_key)
     token = ready_primary_pair(env)
     temp = Path(env['SOURCE_TEMP'])
     require(temp.is_absolute() and not temp.exists())
     temp.mkdir(mode=0o700)
     (temp / 'plan').mkdir(mode=0o700)
     (temp / 'encrypted').mkdir(mode=0o700)
-    for name, key in (('tree-token', 'SOURCE_TREE_PAT'), ('geni-token', 'PRIMARY_SOURCE_TOKEN')):
+    mounts = [('geni-token', 'PRIMARY_SOURCE_TOKEN')]
+    if not ssh_key:
+        mounts.insert(0, ('tree-token', 'SOURCE_TREE_PAT'))
+    for name, key in mounts:
         require(bool(env.get(key)))
         value = token if name == 'geni-token' else env[key]
         (temp / name).write_text(value); (temp / name).chmod(0o600)
@@ -217,7 +237,13 @@ def operate(env, c, mode, call, plan_only=False):
     status = 1
     try:
         with (temp / 'raw.log').open('wb') as log:
-            argv = command(c, 'plan', temp) if plan_only else command(c, mode, temp)
+            if ssh_key:
+                print('source-gate: plan-ssh-checkout:start')
+                name = source_plan_ssh.materialize(c, ssh_key, temp, log, call)
+                print('source-gate: plan-ssh-checkout:pass')
+                argv = ssh_plan_command(temp, name)
+            else:
+                argv = command(c, 'plan', temp) if plan_only else command(c, mode, temp)
             print('source-gate: container:start')
             status = call(argv, stdout=log, stderr=subprocess.STDOUT,
                           check=False).returncode
@@ -228,6 +254,8 @@ def operate(env, c, mode, call, plan_only=False):
             if source.is_file():
                 call(['age', '-r', c['recipient'], '-o', str(temp / 'encrypted' / dest), str(source)],
                      check=True, capture_output=True)
+        if ssh_key and (temp / 'source-package').exists():
+            shutil.rmtree(temp / 'source-package')
     require(status == 0)
     print('source-gate: container:pass')
     if plan_only:

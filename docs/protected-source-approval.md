@@ -233,3 +233,27 @@ only after every readiness subgate passes. No reconnect, retry or bypass follows
 from a failed marker.
 
 The package secret is named PROTECTED_SOURCE_PACKAGE_JSON_V2. The earlier name may exist as a stale environment secret in father-create, which would override the repository value with different content and fail the digest check before any source access. A fresh name has no environment copy to shadow it.
+
+### Optional PLAN-only SSH checkout
+
+If private package HTTPS authentication fails, an operator may stage
+`FAMILY_TREE_PLAN_SSH_KEY` as a temporary repository Actions secret containing a
+new read-only deploy key for the exact package repository. The secret is mapped
+only to the read-only preparation job as `SOURCE_PLAN_SSH_KEY`. Do not use the
+key for RUN or change any
+approval setting. Run one newly approved PLAN on the reviewed master executor.
+When the run finishes or is stopped, revoke the deploy key, delete the temporary
+Actions secret, and verify both removals. Do not retry automatically or use the
+old HTTPS route if an explicitly configured SSH checkout fails.
+
+The workflow fetches only the configured branch over SSH to GitHub with its
+pinned Ed25519 host key. The runner sets its own `GIT_SSH_COMMAND` with strict
+host verification, without inheriting one from the environment. It checks the fetched commit against
+`private_expect_sha`. It removes the SSH key after the fetch and passes only the
+manifest directory's regular Git blobs to the unchanged pinned client, using a
+read-only mount and a fixed `plan` command. The temporary checkout is removed;
+the installed SSH key is never mounted to the image and source output stays
+encrypted. The SSH path stops if a repository-root `geni-upload-state.json`
+exists, rather than skipping a client state file. When the optional secret is
+absent, the existing HTTPS PLAN remains unchanged. RUN has no SSH mapping and
+continues to require its existing HTTPS configuration and native approval.
