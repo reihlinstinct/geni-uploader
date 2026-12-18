@@ -118,6 +118,58 @@ class PrimaryDuplicates(unittest.TestCase):
                     r.reconcile(config_data(), reader)
                 self.assertFalse(reader.admitted)
 
+    def test_fixed_account_validation_label_requires_opt_in_and_preserves_redaction(self):
+        raw = r.gate.canonical(config_data()).decode()
+        account1, account2 = (r.page_route(r.ACCOUNT_LIST, i) for i in (1, 2))
+        target = r.page_route(PROFILE_LIST, 1)
+        for route, change, rule in (
+            (account2, {"total_count": 4}, "TOTAL_VALUE"),
+            (account2, {"page": 7}, "PAGE_NUMBER"),
+            (account2, {"synthetic_sensitive": "raw-response-marker"}, "ENVELOPE"),
+            (account2, {"results": [{"id": "invalid-external-id", "title": "private-title"}]}, "ROW_FIELDS"),
+            (account1, {"next_page": "?invalid-query-syntax"}, "NEXT_SYNTAX"),
+            (target, {"synthetic_sensitive": "raw-response-marker"}, None),
+        ):
+            for opted in (False, True):
+                with self.subTest(route=route, rule=rule, opted=opted), tempfile.TemporaryDirectory() as folder:
+                    routes = full_routes()
+                    routes[route].update(change)
+                    sealed = {}
+
+                    class DiagnosticFake(Fake):
+                        def request(self, method, path):
+                            value = super().request(method, path)
+                            if getattr(self, "account_diagnostics_enabled", False) and path.startswith(r.ACCOUNT_LIST + "?"):
+                                self.account_diagnostic = ("LIST_VALIDATION", 200, self.calls)
+                            return value
+
+                    reader = DiagnosticFake(routes)
+                    env = {"RECONCILE_CONFIG_JSON": raw, "RECONCILE_CONFIG_SHA256": digest(raw),
+                           "RECONCILE_OUTPUT_DIR": str(Path(folder)/"out"), "GITHUB_RUN_ID": "42", "GITHUB_SHA": "b"*40}
+                    with patch.object(r, "envelope"), patch.object(r.primary, "admission"), self.assertRaises(r.gate.Blocked) as raised:
+                        r.execute(env, None, clock=lambda: 0, factory=lambda *_: reader,
+                                  include_failure_stage=True, include_account_failure_detail=opted,
+                                  include_validation_rule=opted,
+                                  seal=lambda _, value, path: sealed.update({path.name: copy.deepcopy(value)}))
+                    self.assertEqual(str(raised.exception), "")
+                    report = sealed["source-duplicates.age"]
+                    self.assertEqual(report["phase"], "UNKNOWN")
+                    self.assertEqual(report["writes"], 0)
+                    self.assertEqual(report["calls"], reader.calls)
+                    fields = report.get("account_failure_detail")
+                    if opted and rule:
+                        self.assertEqual(fields, {"response_class": "LIST_VALIDATION", "http_status": 200,
+                                                  "get_attempt": reader.calls, "validation_rule": rule})
+                    else:
+                        self.assertIsNone(fields)
+                    for fragment in ("raw-response-marker", "invalid-external-id", "private-title", UNRELATED_URL):
+                        self.assertNotIn(fragment, json.dumps(report))
+                    self.assertFalse(reader.admitted)
+
+    def test_rule_label_cannot_be_requested_without_existing_detail_opt_in(self):
+        with self.assertRaises(r.gate.Blocked):
+            r.execute({}, None, include_validation_rule=True)
+
     def test_identical_repeat_is_unknown_instead_of_claiming_absence(self):
         routes = full_routes()
         first, second = (r.page_route(r.ACCOUNT_LIST, i) for i in (1, 2))

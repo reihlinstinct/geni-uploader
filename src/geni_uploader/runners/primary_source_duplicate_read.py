@@ -180,6 +180,25 @@ def page_route(prefix, page):
     return f'{prefix}?page={page}&per_page=50'
 
 
+LISTING_RULES = frozenset({
+    "ENVELOPE", "PAGE_SIZE", "TOTAL_VALUE", "PAGE_NUMBER", "ROW_ENVELOPE", "ROW_FIELDS",
+    "ROW_REPEAT", "CANDIDATE_LIMIT", "TOTAL_OVERFLOW", "NEXT_ALIAS", "END_COUNT",
+    "NEXT_PRESENCE", "NEXT_ORIGIN", "NEXT_QUERY_KEYS", "NEXT_QUERY_VALUE", "PAGE_LIMIT",
+    "NEXT_SYNTAX",
+})
+
+
+class ListingBlocked(gate.Blocked):
+    def __init__(self, rule):
+        self.rule = rule
+        super().__init__()
+
+
+def listing_require(rule, condition):
+    if not condition:
+        raise ListingBlocked(rule)
+
+
 def scan_listing(reader, prefix, sources):
     # Retain unrelated IDs only in memory to detect page drift. Never retain or
     # log unrelated rows or metadata. The page itself is released each iteration.
@@ -192,46 +211,52 @@ def scan_listing(reader, prefix, sources):
     for page in range(1, MAX_PAGES + 1):
         route = page_route(prefix, page)
         value = reader.request('GET', route)
-        gate.require(type(value) is dict and 'error' not in value and set(value) <= {'results', 'page', 'total_count', 'next_page', 'prev_page', 'next'}
+        listing_require("ENVELOPE", type(value) is dict and 'error' not in value and set(value) <= {'results', 'page', 'total_count', 'next_page', 'prev_page', 'next'}
                      and type(value.get('results')) is list)
         rows = value['results']
-        gate.require(len(rows) <= 50)
+        listing_require("PAGE_SIZE", len(rows) <= 50)
         if 'total_count' in value:
             n = value['total_count']
-            gate.require(type(n) is int and n >= 0 and (total is None or n == total))
+            listing_require("TOTAL_VALUE", type(n) is int and n >= 0 and (total is None or n == total))
             total = n
         single_page = (page == 1 and 'page' not in value
                        and (total == len(rows) < 50 or value == {'results': []}))
-        gate.require(single_page or (type(value.get('page')) is int and value['page'] == page))
+        listing_require("PAGE_NUMBER", single_page or (type(value.get('page')) is int and value['page'] == page))
         for row in rows:
-            gate.require(type(row) is dict and 'error' not in row)
+            listing_require("ROW_ENVELOPE", type(row) is dict and 'error' not in row)
             oid, url, title = row.get('id'), row.get('source_url', ''), row.get('title')
-            gate.require(type(oid) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', oid)
+            listing_require("ROW_FIELDS", type(oid) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', oid)
                          and type(url) is str and type(title) is str)
             # Even an identical repeat means paging shifted: another row
             # may have been lost. Return UNKNOWN, never claim absence.
-            gate.require(oid not in seen)
+            listing_require("ROW_REPEAT", oid not in seen)
             seen.add(oid)
             if url in urls:
                 matches[oid] = (url, title)
-                gate.require(len(matches) <= MAX_CANDIDATES)
+                listing_require("CANDIDATE_LIMIT", len(matches) <= MAX_CANDIDATES)
             elif title in titles:
                 collision_slots.update(titles[title])
-        gate.require(total is None or len(seen) <= total)
+        listing_require("TOTAL_OVERFLOW", total is None or len(seen) <= total)
         nxt = value.get('next_page'); other = value.get('next')
-        gate.require(other is None or other == nxt)
+        listing_require("NEXT_ALIAS", other is None or other == nxt)
         if nxt is None or nxt == '':
-            gate.require((total is None and len(rows) < 50) or total == len(seen))
+            listing_require("END_COUNT", (total is None and len(rows) < 50) or total == len(seen))
             return matches, collision_slots, {'pages': page, 'rows': len(seen)}
-        gate.require(type(nxt) is str and len(rows) > 0 and (total is None or len(seen) < total))
-        parsed = urllib.parse.urlsplit(urllib.parse.urljoin('https://www.geni.com' + route, nxt))
-        gate.require(parsed.scheme == 'https' and parsed.netloc == 'www.geni.com'
+        listing_require("NEXT_PRESENCE", type(nxt) is str and len(rows) > 0 and (total is None or len(seen) < total))
+        try:
+            parsed = urllib.parse.urlsplit(urllib.parse.urljoin('https://www.geni.com' + route, nxt))
+        except ValueError:
+            raise ListingBlocked("NEXT_SYNTAX") from None
+        listing_require("NEXT_ORIGIN", parsed.scheme == 'https' and parsed.netloc == 'www.geni.com'
                      and parsed.path == prefix and not parsed.fragment)
-        pairs = urllib.parse.parse_qsl(parsed.query, strict_parsing=True)
-        gate.require(len(pairs) == len(dict(pairs)))
+        try:
+            pairs = urllib.parse.parse_qsl(parsed.query, strict_parsing=True)
+        except ValueError:
+            raise ListingBlocked("NEXT_SYNTAX") from None
+        listing_require("NEXT_QUERY_KEYS", len(pairs) == len(dict(pairs)))
         query = dict(pairs)
-        gate.require(query in ({'page': str(page + 1)}, {'page': str(page + 1), 'per_page': '50'}))
-    raise gate.Blocked()
+        listing_require("NEXT_QUERY_VALUE", query in ({'page': str(page + 1)}, {'page': str(page + 1), 'per_page': '50'}))
+    raise ListingBlocked("PAGE_LIMIT")
 
 
 def reconcile(c, reader, *, mark_stage=lambda _: None):
@@ -291,8 +316,9 @@ def encrypt(recipient, value, path):
 
 
 def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_failure_stage=False,
-            include_account_failure_detail=False):
+            include_account_failure_detail=False, include_validation_rule=False):
     gate.require(not include_account_failure_detail or include_failure_stage)
+    gate.require(not include_validation_rule or include_account_failure_detail)
     envelope(env, get)
     c = config(env['RECONCILE_CONFIG_JSON'], env['RECONCILE_CONFIG_SHA256'], clock)
     token = env.get('GENI_ACCESS_TOKEN', '')
@@ -318,7 +344,7 @@ def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_
         outcome = reconcile(c, reader, mark_stage=mark_stage)
         stage = "FINALIZATION"
         gate.require(clock() < c['expires_at'])
-    except Exception:
+    except Exception as exc:
         # Never preserve partial raw matches or claim absence on incomplete work.
         failure = {'phase': 'UNKNOWN', 'calls': reader.calls if reader is not None else 0}
         # Write only opted-in, bounded fields to encrypted failure evidence.
@@ -330,6 +356,10 @@ def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_
                 response_class, status, ordinal = detail
                 failure['account_failure_detail'] = {'response_class': response_class,
                                                      'http_status': status, 'get_attempt': ordinal}
+                if (include_validation_rule and response_class == 'LIST_VALIDATION'
+                        and isinstance(exc, ListingBlocked)
+                        and exc.rule in LISTING_RULES):
+                    failure['account_failure_detail']['validation_rule'] = exc.rule
         seal(c['recipient'], bindings | failure, temp / 'source-duplicates.age')
         raise
     else:
