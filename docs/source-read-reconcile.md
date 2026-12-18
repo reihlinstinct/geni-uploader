@@ -84,3 +84,11 @@ header value, body, IP address, document ID, or raw exception, and never log
 these diagnostic fields. The options do not add requests or change one-day
 retention, GET-only scope, or required GitHub deployment approval. A failed
 check still reports UNKNOWN, never that a source is missing.
+
+The account uploaded-documents listing tolerates only one extra field,
+`previous_page`, as bounded printable ASCII metadata (maximum 2048 characters).
+Its observed shape does not establish its meaning. It is never parsed, used as
+an alias, followed, logged or sealed. If present on any account page, ending
+that listing requires a verified `total_count` matching the rows seen. Forward
+paging still uses the existing validated `next_page` contract and fixed GET
+route. The profile listing and all other unknown keys remain fail-closed.
