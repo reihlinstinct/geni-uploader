@@ -262,8 +262,8 @@ continues to require its existing HTTPS configuration and native approval.
 
 The separate live owner lookup is not tracked by the container's per-process
 limiter. Before launching the client for a protected PLAN, wait 60 seconds after
-owner binding. The recovered SSH path also enforces a 35-second floor before
-live client reads even if rate headers lower the client's adaptive interval. A
+owner binding. The recovered SSH path also enforces a 35-second floor between
+live client requests even if rate headers lower the client's adaptive interval. A
 longer server interval or cooldown wins. The older HTTPS fallback keeps the
 client's original adaptive spacing after the same initial gap. No identity,
 listing or package check is skipped; hitting HTTP 429 still stops without an

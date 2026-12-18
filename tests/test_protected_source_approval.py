@@ -27,7 +27,9 @@ def synthetic_owner(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def skip_real_owner_pause(monkeypatch):
+    settle = p.settle_plan_owner_lookup
     monkeypatch.setattr(p, 'settle_plan_owner_lookup', lambda: None)
+    return settle
 
 
 def fixture(mode='plan'):
@@ -675,8 +677,8 @@ def main():
     assert len(calls) == 1
 
 
-@pytest.mark.parametrize('mode', ['plan', 'run'])
-def test_plan_owner_delay_after_binding_before_client_only(monkeypatch, tmp_path, mode):
+@pytest.mark.parametrize('mode,plan_only', [('plan', True), ('run', False)])
+def test_plan_owner_delay_after_binding_before_client_only(monkeypatch, tmp_path, mode, plan_only):
     c, e, _ = fixture(mode)
     temp = tmp_path / mode
     e['SOURCE_TEMP'] = str(temp)
@@ -695,7 +697,25 @@ def test_plan_owner_delay_after_binding_before_client_only(monkeypatch, tmp_path
         return SimpleNamespace(returncode=0)
     monkeypatch.setattr(p, 'ready_primary_pair', owner)
     monkeypatch.setattr(p, 'settle_plan_owner_lookup', lambda: order.append(('sleep', p.PLAN_OWNER_SETTLE_SECONDS)))
-    assert p.operate(e, c, mode, call, plan_only=mode == 'plan')
+    assert p.operate(e, c, mode, call, plan_only=plan_only)
     assert order == (['owner', ('sleep', 60), 'docker'] if mode == 'plan' else ['owner', 'docker'])
     if mode == 'run':
         assert p.SSH_PLAN_PACER not in p.command(c, mode, temp)
+
+
+def test_real_plan_settle_sleeps_literal_sixty(monkeypatch, capsys, skip_real_owner_pause):
+    slept = []
+    monkeypatch.setattr(p.time, 'sleep', slept.append)
+    skip_real_owner_pause()
+    assert slept == [60]
+    assert capsys.readouterr().out.splitlines() == [
+        'source-gate: plan-owner-cooldown:start', 'source-gate: plan-owner-cooldown:pass']
+
+
+def test_ssh_plan_pacer_is_python_argv_not_docker_option(tmp_path):
+    argv = p.ssh_plan_command(tmp_path, 'ZZ-manifest.yaml')
+    i = argv.index(p.IMAGE)
+    assert argv[i - 2:i] == ['--entrypoint', '/usr/local/bin/python']
+    assert argv[i + 1:] == ['-c', p.SSH_PLAN_PACER, '--token-file', '/run/geni-token',
+                            'plan', '--manifest', '/run/source-package/ZZ-manifest.yaml']
+    assert '--confirm' not in argv
