@@ -19,6 +19,36 @@ IMAGE = 'ghcr.io/reihlinstinct/geni-uploader@sha256:4f01df330a07165c44c205fba0d2
 REPO = 'reihlinstinct/geni-uploader'
 WORKFLOW = '.github/workflows/protected-source-approval.yml'
 
+# This reviewed wrapper is fixed runner code, not part of the source package.
+# It leaves the pinned client's routing, adaptive longer waits and immediate
+# 429 stop intact. It exists only in the prepared read-only SSH PLAN argv.
+SSH_PLAN_PACER = """\
+import re
+import runpy
+import sys
+
+if (len(sys.argv) != 6 or sys.argv[1:5] != [
+        '--token-file', '/run/geni-token', 'plan', '--manifest']
+        or not re.fullmatch(r'/run/source-package/[A-Za-z0-9_][A-Za-z0-9_.-]*[.]ya?ml', sys.argv[5])):
+    raise SystemExit('fixed read-only PLAN arguments required')
+client_path = '/opt/geni_upload.py'
+client = runpy.run_path(client_path, run_name='geni_paced_plan')['main']
+state = client.__globals__
+original_pace = state['_pace']
+rate = state['_RATE']
+
+
+def paced():
+    rate['min_interval'] = max(35.0, rate['min_interval'])
+    original_pace()
+
+
+state['_pace'] = paced
+sys.argv[0] = client_path
+raise SystemExit(client())
+"""
+PLAN_OWNER_SETTLE_SECONDS = 60
+
 
 class Blocked(Exception):
     """Fixed boundary failure, never include external values in public output."""
@@ -170,8 +200,15 @@ def ssh_plan_command(temp, manifest):
             '-v', str(temp / 'plan') + ':/run/plan-report',
             '-e', 'GENI_PLAN_REPORT=/run/plan-report/report.json',
             '--workdir', '/work', '--entrypoint', '/usr/local/bin/python',
-            IMAGE, '/opt/geni_upload.py', '--token-file', '/run/geni-token',
+            IMAGE, '-c', SSH_PLAN_PACER, '--token-file', '/run/geni-token',
             'plan', '--manifest', '/run/source-package/' + manifest]
+
+
+def settle_plan_owner_lookup():
+    # The separate owner GET is not seen by the image's process-local limiter.
+    print('source-gate: plan-owner-cooldown:start')
+    time.sleep(PLAN_OWNER_SETTLE_SECONDS)
+    print('source-gate: plan-owner-cooldown:pass')
 
 
 def ready_primary_pair(env):
@@ -244,6 +281,8 @@ def operate(env, c, mode, call, plan_only=False):
                 argv = ssh_plan_command(temp, name)
             else:
                 argv = command(c, 'plan', temp) if plan_only else command(c, mode, temp)
+            if plan_only:
+                settle_plan_owner_lookup()
             print('source-gate: container:start')
             status = call(argv, stdout=log, stderr=subprocess.STDOUT,
                           check=False).returncode
