@@ -374,7 +374,8 @@ def main():
         env = os.environ
         execute(env, lambda path: primary.github_get(env['GITHUB_TOKEN'], path),
                 include_failure_stage=env.get('RECONCILE_INCLUDE_FAILURE_STAGE') == 'true',
-                include_account_failure_detail=env.get('RECONCILE_INCLUDE_ACCOUNT_FAILURE_DETAIL') == 'true')
+                include_account_failure_detail=env.get('RECONCILE_INCLUDE_ACCOUNT_FAILURE_DETAIL') == 'true',
+                include_validation_rule=env.get('RECONCILE_INCLUDE_VALIDATION_RULE') == 'true')
     except Exception:  # noqa: BLE001 - fixed diagnostic, never print raw responses or errors
         print('primary source duplicate read stopped; outcome unknown; no writes')
         return 1

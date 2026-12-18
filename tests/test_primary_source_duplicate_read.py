@@ -8,6 +8,8 @@ import urllib.error
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
 from geni_uploader.runners import primary_source_duplicate_read as r
 
 
@@ -130,8 +132,8 @@ class PrimaryDuplicates(unittest.TestCase):
             (account1, {"next_page": "?invalid-query-syntax"}, "NEXT_SYNTAX"),
             (target, {"synthetic_sensitive": "raw-response-marker"}, None),
         ):
-            for opted in (False, True):
-                with self.subTest(route=route, rule=rule, opted=opted), tempfile.TemporaryDirectory() as folder:
+            for detail, label in ((False, False), (True, False), (True, True)):
+                with self.subTest(route=route, rule=rule, detail=detail, label=label), tempfile.TemporaryDirectory() as folder:
                     routes = full_routes()
                     routes[route].update(change)
                     sealed = {}
@@ -148,8 +150,8 @@ class PrimaryDuplicates(unittest.TestCase):
                            "RECONCILE_OUTPUT_DIR": str(Path(folder)/"out"), "GITHUB_RUN_ID": "42", "GITHUB_SHA": "b"*40}
                     with patch.object(r, "envelope"), patch.object(r.primary, "admission"), self.assertRaises(r.gate.Blocked) as raised:
                         r.execute(env, None, clock=lambda: 0, factory=lambda *_, reader=reader: reader,
-                                  include_failure_stage=True, include_account_failure_detail=opted,
-                                  include_validation_rule=opted,
+                                  include_failure_stage=True, include_account_failure_detail=detail,
+                                  include_validation_rule=label,
                                   seal=lambda _, value, path, sealed=sealed: sealed.update({path.name: copy.deepcopy(value)}))
                     self.assertEqual(str(raised.exception), "")
                     report = sealed["source-duplicates.age"]
@@ -157,9 +159,12 @@ class PrimaryDuplicates(unittest.TestCase):
                     self.assertEqual(report["writes"], 0)
                     self.assertEqual(report["calls"], reader.calls)
                     fields = report.get("account_failure_detail")
-                    if opted and rule:
-                        self.assertEqual(fields, {"response_class": "LIST_VALIDATION", "http_status": 200,
-                                                  "get_attempt": reader.calls, "validation_rule": rule})
+                    if detail and rule:
+                        expected = {"response_class": "LIST_VALIDATION", "http_status": 200,
+                                    "get_attempt": reader.calls}
+                        if label:
+                            expected["validation_rule"] = rule
+                        self.assertEqual(fields, expected)
                     else:
                         self.assertIsNone(fields)
                     for fragment in ("raw-response-marker", "invalid-external-id", "private-title", UNRELATED_URL):
@@ -366,14 +371,37 @@ class PrimaryDuplicates(unittest.TestCase):
             r.execute({}, None, include_account_failure_detail=True)
         envelope.assert_not_called()
 
+    def test_protected_workflow_exposes_single_default_off_validation_rule_input(self):
+        root = Path(__file__).resolve().parents[1]
+        flow = yaml.safe_load((root / r.WORKFLOW).read_text())
+        assert set(flow[True]) == {'workflow_dispatch'}
+        inputs = flow[True]['workflow_dispatch']['inputs']
+        assert set(inputs) == {'executor_sha', 'config_sha256', 'confirm', 'include_failure_stage',
+                               'include_account_failure_detail', 'include_validation_rule'}
+        for flag in ('include_failure_stage', 'include_account_failure_detail', 'include_validation_rule'):
+            assert inputs[flag]['type'] == 'boolean' and inputs[flag]['default'] is False
+            assert inputs[flag]['required'] is False
+        assert set(flow['jobs']) == {'source'}
+        job = flow['jobs']['source']
+        assert job['environment'] == 'secondary-readonly-evidence'
+        assert flow['permissions'] == {'contents': 'read', 'actions': 'read'}
+        steps = job['steps']
+        runner = next(step for step in steps if step.get('name') == 'GET-only source reconciliation')
+        assert runner['env']['RECONCILE_INCLUDE_VALIDATION_RULE'] == '${{ inputs.include_validation_rule }}'
+        assert 'RECONCILE_INCLUDE_VALIDATION_RULE' not in runner['run']
+        assert next(step for step in steps if step.get('name') == 'Preserve encrypted source evidence')['with']['retention-days'] == 1
+
     def test_production_entry_point_keeps_label_default_off_and_prints_fixed_text(self):
-        for value, expected in ((None, False), ('false', False), ('true', True)):
-            env = {'RECONCILE_INCLUDE_FAILURE_STAGE': value} if value is not None else {}
+        for value in (None, 'false', 'true', 'True', '1'):
+            env = {'RECONCILE_INCLUDE_FAILURE_STAGE': 'true', 'RECONCILE_INCLUDE_ACCOUNT_FAILURE_DETAIL': 'true'}
+            if value is not None:
+                env['RECONCILE_INCLUDE_VALIDATION_RULE'] = value
             with (self.subTest(value=value), patch.dict(r.os.environ, env, clear=True),
                   patch.object(r, 'execute', side_effect=RuntimeError('private fixture error')) as execute,
                   patch('builtins.print') as log):
                 self.assertEqual(r.main(), 1)
-            self.assertIs(execute.call_args.kwargs['include_failure_stage'], expected)
+            self.assertEqual(execute.call_args.kwargs, {'include_failure_stage': True,
+                'include_account_failure_detail': True, 'include_validation_rule': value == 'true'})
             log.assert_called_once_with('primary source duplicate read stopped; outcome unknown; no writes')
 
     def test_factory_failure_seals_unknown_and_zero_calls(self):
