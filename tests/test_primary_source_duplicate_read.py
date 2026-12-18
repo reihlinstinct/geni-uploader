@@ -147,10 +147,10 @@ class PrimaryDuplicates(unittest.TestCase):
                     env = {"RECONCILE_CONFIG_JSON": raw, "RECONCILE_CONFIG_SHA256": digest(raw),
                            "RECONCILE_OUTPUT_DIR": str(Path(folder)/"out"), "GITHUB_RUN_ID": "42", "GITHUB_SHA": "b"*40}
                     with patch.object(r, "envelope"), patch.object(r.primary, "admission"), self.assertRaises(r.gate.Blocked) as raised:
-                        r.execute(env, None, clock=lambda: 0, factory=lambda *_: reader,
+                        r.execute(env, None, clock=lambda: 0, factory=lambda *_, reader=reader: reader,
                                   include_failure_stage=True, include_account_failure_detail=opted,
                                   include_validation_rule=opted,
-                                  seal=lambda _, value, path: sealed.update({path.name: copy.deepcopy(value)}))
+                                  seal=lambda _, value, path, sealed=sealed: sealed.update({path.name: copy.deepcopy(value)}))
                     self.assertEqual(str(raised.exception), "")
                     report = sealed["source-duplicates.age"]
                     self.assertEqual(report["phase"], "UNKNOWN")
