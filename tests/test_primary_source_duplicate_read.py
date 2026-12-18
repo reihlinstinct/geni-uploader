@@ -124,18 +124,22 @@ class PrimaryDuplicates(unittest.TestCase):
         raw = r.gate.canonical(config_data()).decode()
         account1, account2 = (r.page_route(r.ACCOUNT_LIST, i) for i in (1, 2))
         target = r.page_route(PROFILE_LIST, 1)
-        for route, change, rule in (
-            (account2, {"total_count": 4}, "TOTAL_VALUE"),
-            (account2, {"page": 7}, "PAGE_NUMBER"),
-            (account2, {"synthetic_sensitive": "raw-response-marker"}, "ENVELOPE"),
-            (account2, {"results": [{"id": "invalid-external-id", "title": "private-title"}]}, "ROW_FIELDS"),
-            (account1, {"next_page": "?invalid-query-syntax"}, "NEXT_SYNTAX"),
-            (target, {"synthetic_sensitive": "raw-response-marker"}, None),
+        for route, replacement, rule in (
+            (account2, {**full_routes()[account2], "total_count": 4}, "TOTAL_VALUE"),
+            (account2, {**full_routes()[account2], "page": 7}, "PAGE_NUMBER"),
+            (account2, ["raw-response-marker"], "ENVELOPE_OBJECT"),
+            (account2, {"error": "raw-response-marker", "unexpected": True}, "ENVELOPE_ERROR_KEY"),
+            (account2, {"results": [], "synthetic_sensitive": "raw-response-marker"}, "ENVELOPE_KEYS"),
+            (account2, {}, "ENVELOPE_RESULTS_LIST"),
+            (account2, {"results": "raw-response-marker"}, "ENVELOPE_RESULTS_LIST"),
+            (account2, {**full_routes()[account2], "results": [{"id": "invalid-external-id", "title": "private-title"}]}, "ROW_FIELDS"),
+            (account1, {**full_routes()[account1], "next_page": "?invalid-query-syntax"}, "NEXT_SYNTAX"),
+            (target, {"results": [], "synthetic_sensitive": "raw-response-marker"}, None),
         ):
             for detail, label in ((False, False), (True, False), (True, True)):
                 with self.subTest(route=route, rule=rule, detail=detail, label=label), tempfile.TemporaryDirectory() as folder:
                     routes = full_routes()
-                    routes[route].update(change)
+                    routes[route] = replacement
                     sealed = {}
 
                     class DiagnosticFake(Fake):

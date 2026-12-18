@@ -69,7 +69,11 @@ one-based ordinal of the existing GET attempt (null if not attempted).
 `RECONCILE_INCLUDE_VALIDATION_RULE` is a separate, default-off protected input
 that requires both diagnostic flags. Only an encrypted `ACCOUNT_LIST`
 `LIST_VALIDATION` failure can add `validation_rule`, and only as a fixed
-allowlisted predicate label. It never adds response values or requests.
+allowlisted predicate label. Envelope checks report only the first failed
+clause: `ENVELOPE_OBJECT` (not a JSON object), `ENVELOPE_ERROR_KEY` (error key
+present), `ENVELOPE_KEYS` (unrecognized key), or `ENVELOPE_RESULTS_LIST`
+(missing or non-list results). No response key or value is disclosed. The
+checks and their order are unchanged; this adds no requests.
 `LIST_VALIDATION` means the response was admitted as JSON but the listing
 could not be accepted; it does not mean an HTTP error. Never retain a URL,
 header value, body, IP address, document ID, or raw exception, and never log
