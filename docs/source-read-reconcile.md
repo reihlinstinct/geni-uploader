@@ -66,6 +66,10 @@ adds no request or response metrics. The separate, default-off
 adds exactly three fields to encrypted failures at `ACCOUNT_LIST`: numeric
 HTTP status if available (otherwise null), a fixed response class, and the
 one-based ordinal of the existing GET attempt (null if not attempted).
+`RECONCILE_INCLUDE_VALIDATION_RULE` is a separate, default-off protected input
+that requires both diagnostic flags. Only an encrypted `ACCOUNT_LIST`
+`LIST_VALIDATION` failure can add `validation_rule`, and only as a fixed
+allowlisted predicate label. It never adds response values or requests.
 `LIST_VALIDATION` means the response was admitted as JSON but the listing
 could not be accepted; it does not mean an HTTP error. Never retain a URL,
 header value, body, IP address, document ID, or raw exception, and never log
