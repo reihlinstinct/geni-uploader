@@ -477,7 +477,9 @@ def test_plan_caller_predicate_exact_and_secrets_no_inherit():
     assert job['secrets'] == {'PRIMARY_SOURCE_TOKEN': '${{ secrets.GENI_ACCESS_TOKEN }}',
         'PRIMARY_SOURCE_BUNDLE': '${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}',
         'SOURCE_PLAN_PACKAGE_JSON': '${{ secrets.SOURCE_PLAN_PACKAGE_JSON }}',
-        'FAMILY_TREE_PAT': '${{ secrets.FAMILY_TREE_PAT }}'}
+        'FAMILY_TREE_PAT': '${{ secrets.FAMILY_TREE_PAT }}',
+        'FAMILY_TREE_PLAN_SSH_KEY': '${{ secrets.FAMILY_TREE_PLAN_SSH_KEY }}'}
+    assert 'FAMILY_TREE_PLAN_SSH_KEY' not in flow['jobs']['upload']['secrets']
     assert 'environment' not in job
 
 
@@ -580,3 +582,42 @@ def test_readiness_subgates_are_value_free_and_fail_closed(monkeypatch, capsys, 
     assert output.splitlines()[-1] == 'source-gate: ' + last_stage
     assert 'ZZ-private' not in output
     assert 'primary-readiness-attestation:pass' not in output
+
+
+def test_ssh_plan_uses_only_readonly_package_mount(tmp_path, monkeypatch):
+    c, e, data = fixture()
+    e['SOURCE_TEMP'] = str(tmp_path / 'temp')
+    e['SOURCE_PLAN_SSH_KEY'] = 'synthetic-key'
+    e.pop('SOURCE_TREE_PAT')
+    temp = Path(e['SOURCE_TEMP'])
+    def materialize(config, key, work, log, call):
+        assert config == c and key == 'synthetic-key'
+        assert calls[-1][0] == 'age' and work == temp and not (work / 'tree-token').exists()
+        (work / 'source-package').mkdir()
+        return 'ZZ-manifest.yaml'
+    monkeypatch.setattr(p.source_plan_ssh, 'materialize', materialize)
+    calls = []
+    def call(args, **kwargs):
+        calls.append(args)
+        if args[0] == 'docker':
+            assert args[-3:] == ['plan', '--manifest', '/run/source-package/ZZ-manifest.yaml']
+            assert str(temp / 'source-package') + ':/run/source-package:ro' in args
+            assert not any(s in ' '.join(args) for s in ('gh-token', 'plan-ssh-key', '--confirm', 'GENI_UPLOAD_'))
+            assert not (temp / 'plan-ssh-key').exists()
+            report = p.plan_report.report('plan')
+            report['complete'] = True
+            report['checks'] = dict.fromkeys(p.plan_report.CHECKS, 'pass')
+            (temp / 'plan/report.json').write_text(json.dumps(report))
+        return SimpleNamespace(returncode=0)
+    assert p.execute_plan(e, data.__getitem__, lambda: 200, call)
+    assert not (temp / 'source-package').exists() and [x[0] for x in calls].count('docker') == 1
+
+
+def test_run_refuses_plan_ssh_key_without_side_effect(tmp_path):
+    c, e, _ = fixture('run')
+    temp = tmp_path / 'temp'
+    e['SOURCE_TEMP'] = str(temp)
+    e['SOURCE_PLAN_SSH_KEY'] = 'synthetic-key'
+    with pytest.raises(p.Blocked):
+        p.operate(e, c, 'run', lambda *a, **k: pytest.fail('must not run'))
+    assert not (temp / 'tree-token').exists() and not (temp / 'geni-token').exists()

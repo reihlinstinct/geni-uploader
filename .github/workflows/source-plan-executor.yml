@@ -9,6 +9,7 @@ on:
       PRIMARY_SOURCE_BUNDLE: {required: true}
       SOURCE_PLAN_PACKAGE_JSON: {required: true}
       FAMILY_TREE_PAT: {required: true}
+      FAMILY_TREE_PLAN_SSH_KEY: {required: false}
 permissions:
   contents: read
   actions: read
@@ -39,6 +40,7 @@ jobs:
           SOURCE_CONFIG_SHA256: ${{ inputs.config_sha256 }}
           SOURCE_PACKAGE_JSON: ${{ secrets.SOURCE_PLAN_PACKAGE_JSON }}
           SOURCE_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
+          SOURCE_PLAN_SSH_KEY: ${{ secrets.FAMILY_TREE_PLAN_SSH_KEY }}
           PRIMARY_SOURCE_TOKEN: ${{ secrets.PRIMARY_SOURCE_TOKEN }}
           PRIMARY_SOURCE_BUNDLE: ${{ secrets.PRIMARY_SOURCE_BUNDLE }}
           SOURCE_TEMP: ${{ runner.temp }}/protected-source
@@ -58,4 +60,5 @@ jobs:
         if: always()
         run: |
           rm -f -- "$RUNNER_TEMP/protected-source/raw.log" "$RUNNER_TEMP/protected-source/tree-token" "$RUNNER_TEMP/protected-source/geni-token"
-          rm -rf -- "$RUNNER_TEMP/protected-source/plan"
+          rm -f -- "$RUNNER_TEMP/protected-source/plan-ssh-key" "$RUNNER_TEMP/protected-source/plan-known-hosts"
+          rm -rf -- "$RUNNER_TEMP/protected-source/plan" "$RUNNER_TEMP/protected-source/source-package" "$RUNNER_TEMP/protected-source/checkout"
