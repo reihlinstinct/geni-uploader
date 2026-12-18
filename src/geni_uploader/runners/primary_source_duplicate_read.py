@@ -189,9 +189,19 @@ LISTING_RULES = frozenset({
 })
 
 
+LISTING_ENVELOPE_FIELDS = frozenset({'results', 'page', 'total_count', 'next_page', 'prev_page', 'next'})
+# Fixed diagnostic vocabulary only. Matching a name never makes it admissible.
+ENVELOPE_KEY_NAMES = ('count', 'per_page', 'page_size', 'total', 'total_pages', 'pages',
+                      'previous_page', 'previous', 'has_next', 'has_more', 'pagination', 'meta',
+                      'links', 'offset', 'limit', 'status', 'success')
+JSON_VALUE_TYPES = {str: 'string', int: 'number', float: 'number', dict: 'object',
+                    list: 'array', bool: 'boolean', type(None): 'null'}
+
+
 class ListingBlocked(gate.Blocked):
-    def __init__(self, rule):
+    def __init__(self, rule, *, key_shape=None):
         self.rule = rule
+        self.key_shape = key_shape
         super().__init__()
 
 
@@ -214,7 +224,14 @@ def scan_listing(reader, prefix, sources):
         value = reader.request('GET', route)
         listing_require("ENVELOPE_OBJECT", type(value) is dict)
         listing_require("ENVELOPE_ERROR_KEY", 'error' not in value)
-        listing_require("ENVELOPE_KEYS", set(value) <= {'results', 'page', 'total_count', 'next_page', 'prev_page', 'next'})
+        if not set(value) <= LISTING_ENVELOPE_FIELDS:
+            shape = None
+            if prefix == ACCOUNT_LIST:
+                first = next(key for key in value if key not in LISTING_ENVELOPE_FIELDS)
+                # Do not retain keys supplied by the response; even names can contain private data.
+                name = next((known for known in ENVELOPE_KEY_NAMES if known == first), 'other')
+                shape = (name, JSON_VALUE_TYPES.get(type(value[first]), 'other'))
+            raise ListingBlocked("ENVELOPE_KEYS", key_shape=shape)
         listing_require("ENVELOPE_RESULTS_LIST", type(value.get('results')) is list)
         rows = value['results']
         listing_require("PAGE_SIZE", len(rows) <= 50)
@@ -365,6 +382,11 @@ def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_
                         and isinstance(exc, ListingBlocked)
                         and exc.rule in LISTING_RULES):
                     failure['account_failure_detail']['validation_rule'] = exc.rule
+                    if exc.rule == 'ENVELOPE_KEYS' and exc.key_shape is not None:
+                        key, kind = exc.key_shape
+                        if (key in (*ENVELOPE_KEY_NAMES, 'other')
+                                and kind in (*JSON_VALUE_TYPES.values(), 'other')):
+                            failure['account_failure_detail']['envelope_key'] = {'name': key, 'type': kind}
         seal(c['recipient'], bindings | failure, temp / 'source-duplicates.age')
         raise
     else:
