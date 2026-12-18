@@ -130,6 +130,11 @@ class PrimaryDuplicates(unittest.TestCase):
             (account2, ["raw-response-marker"], "ENVELOPE_OBJECT"),
             (account2, {"error": "raw-response-marker", "unexpected": True}, "ENVELOPE_ERROR_KEY"),
             (account2, {"results": [], "synthetic_sensitive": "raw-response-marker"}, "ENVELOPE_KEYS"),
+            (account2, {"pagination": {"internal": "raw-response-marker"}, "count": 7, "results": []}, "ENVELOPE_KEYS"),
+            (account2, {"has_more": True, "results": []}, "ENVELOPE_KEYS"),
+            (account2, {"per_page": 50.0, "results": []}, "ENVELOPE_KEYS"),
+            (account2, {"links": ["raw-response-marker"], "results": []}, "ENVELOPE_KEYS"),
+            (account2, {"status": None, "results": []}, "ENVELOPE_KEYS"),
             (account2, {}, "ENVELOPE_RESULTS_LIST"),
             (account2, {"results": "raw-response-marker"}, "ENVELOPE_RESULTS_LIST"),
             (account2, {**full_routes()[account2], "results": [{"id": "invalid-external-id", "title": "private-title"}]}, "ROW_FIELDS"),
@@ -168,10 +173,18 @@ class PrimaryDuplicates(unittest.TestCase):
                                     "get_attempt": reader.calls}
                         if label:
                             expected["validation_rule"] = rule
+                            if rule == "ENVELOPE_KEYS":
+                                known = {"synthetic_sensitive": ("other", "string"),
+                                         "pagination": ("pagination", "object"),
+                                         "has_more": ("has_more", "boolean"),
+                                         "per_page": ("per_page", "number"),
+                                         "links": ("links", "array"), "status": ("status", "null")}
+                                key, kind = known[next(k for k in replacement if k != "results")]
+                                expected["envelope_key"] = {"name": key, "type": kind}
                         self.assertEqual(fields, expected)
                     else:
                         self.assertIsNone(fields)
-                    for fragment in ("raw-response-marker", "invalid-external-id", "private-title", UNRELATED_URL):
+                    for fragment in ("raw-response-marker", "invalid-external-id", "private-title", "synthetic_sensitive", UNRELATED_URL):
                         self.assertNotIn(fragment, json.dumps(report))
                     self.assertFalse(reader.admitted)
 

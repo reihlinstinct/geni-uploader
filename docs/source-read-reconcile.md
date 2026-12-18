@@ -72,8 +72,12 @@ that requires both diagnostic flags. Only an encrypted `ACCOUNT_LIST`
 allowlisted predicate label. Envelope checks report only the first failed
 clause: `ENVELOPE_OBJECT` (not a JSON object), `ENVELOPE_ERROR_KEY` (error key
 present), `ENVELOPE_KEYS` (unrecognized key), or `ENVELOPE_RESULTS_LIST`
-(missing or non-list results). No response key or value is disclosed. The
-checks and their order are unchanged; this adds no requests.
+(missing or non-list results). Only when the existing rule option is enabled,
+`ENVELOPE_KEYS` also adds the first unexpected field's shape to encrypted
+`ACCOUNT_LIST` failure evidence: a fixed technical-name token or `other`,
+and one coarse JSON type. Arbitrary field names, values, and nested keys
+are never retained. Diagnostic name recognition does not permit the response.
+The checks and their order are unchanged; this adds no requests.
 `LIST_VALIDATION` means the response was admitted as JSON but the listing
 could not be accepted; it does not mean an HTTP error. Never retain a URL,
 header value, body, IP address, document ID, or raw exception, and never log
