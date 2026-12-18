@@ -120,6 +120,53 @@ class PrimaryDuplicates(unittest.TestCase):
                     r.reconcile(config_data(), reader)
                 self.assertFalse(reader.admitted)
 
+    def test_account_previous_page_is_never_followed_or_retained(self):
+        case = full_routes()
+        marker = 'https://example.invalid/do-not-use?data=synthetic'
+        case[r.page_route(r.ACCOUNT_LIST, 1)]['previous_page'] = marker
+        case[r.page_route(r.ACCOUNT_LIST, 2)]['previous_page'] = ''
+        reader = Fake(case)
+        actual = r.reconcile(config_data(), reader)
+        baseline = Fake(full_routes())
+        self.assertEqual(actual, r.reconcile(config_data(), baseline))
+        self.assertEqual(reader.paths, baseline.paths)
+        self.assertNotIn(marker, json.dumps(actual))
+
+    def test_previous_page_does_not_weaken_shape_origin_or_completeness(self):
+        first, second = (r.page_route(r.ACCOUNT_LIST, i) for i in (1, 2))
+        profile = r.page_route(PROFILE_LIST, 1)
+        for route, fields, rule in (
+            (first, {'previous_page': None}, 'PREVIOUS_PAGE_SHAPE'),
+            (first, {'previous_page': {'key': 'value'}}, 'PREVIOUS_PAGE_SHAPE'),
+            (first, {'previous_page': 'x' * 2049}, 'PREVIOUS_PAGE_SHAPE'),
+            (first, {'previous_page': 'x\ny'}, 'PREVIOUS_PAGE_SHAPE'),
+            (profile, {'previous_page': ''}, 'ENVELOPE_KEYS'),
+            (first, {'previous_page': '', 'random_key': 'not admitted'}, 'ENVELOPE_KEYS'),
+            (first, {'previous_page': '', 'error': None}, 'ENVELOPE_ERROR_KEY'),
+            (first, {'previous_page': '', 'next_page': 'https://example.invalid/?page=2'}, 'NEXT_ORIGIN'),
+            (first, {'previous_page': '', 'results': 'not a list'}, 'ENVELOPE_RESULTS_LIST'),
+            (second, {'previous_page': '', 'total_count': 4}, 'TOTAL_VALUE'),
+        ):
+            with self.subTest(rule=rule, route=route):
+                case = full_routes()
+                case[route].update(fields)
+                reader = Fake(case)
+                with self.assertRaises(r.ListingBlocked) as failure:
+                    r.reconcile(config_data(), reader)
+                self.assertEqual(failure.exception.rule, rule)
+                self.assertFalse(reader.admitted)
+        for field_page in (first, second):
+            with self.subTest(field_page=field_page):
+                case = full_routes()
+                for page in (first, second):
+                    del case[page]['total_count']
+                case[field_page]['previous_page'] = 'opaque'
+                reader = Fake(case)
+                with self.assertRaises(r.ListingBlocked) as failure:
+                    r.reconcile(config_data(), reader)
+                self.assertEqual(failure.exception.rule, 'END_COUNT')
+                self.assertFalse(reader.admitted)
+
     def test_fixed_account_validation_label_requires_opt_in_and_preserves_redaction(self):
         raw = r.gate.canonical(config_data()).decode()
         account1, account2 = (r.page_route(r.ACCOUNT_LIST, i) for i in (1, 2))

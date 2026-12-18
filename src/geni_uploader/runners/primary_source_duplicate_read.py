@@ -185,10 +185,11 @@ LISTING_RULES = frozenset({
     "PAGE_SIZE", "TOTAL_VALUE", "PAGE_NUMBER", "ROW_ENVELOPE", "ROW_FIELDS",
     "ROW_REPEAT", "CANDIDATE_LIMIT", "TOTAL_OVERFLOW", "NEXT_ALIAS", "END_COUNT",
     "NEXT_PRESENCE", "NEXT_ORIGIN", "NEXT_QUERY_KEYS", "NEXT_QUERY_VALUE", "PAGE_LIMIT",
-    "NEXT_SYNTAX",
+    "NEXT_SYNTAX", "PREVIOUS_PAGE_SHAPE",
 })
 
 
+ACCOUNT_PREVIOUS_PAGE_MAX_CHARS = 2048
 LISTING_ENVELOPE_FIELDS = frozenset({'results', 'page', 'total_count', 'next_page', 'prev_page', 'next'})
 # Fixed diagnostic vocabulary only. Matching a name never makes it admissible.
 ENVELOPE_KEY_NAMES = ('count', 'per_page', 'page_size', 'total', 'total_pages', 'pages',
@@ -219,19 +220,31 @@ def scan_listing(reader, prefix, sources):
     for ix, source in enumerate(sources, 1):
         titles.setdefault(source['title'], set()).add(ix)
     total = None
+    saw_previous_page = False
     for page in range(1, MAX_PAGES + 1):
         route = page_route(prefix, page)
         value = reader.request('GET', route)
         listing_require("ENVELOPE_OBJECT", type(value) is dict)
         listing_require("ENVELOPE_ERROR_KEY", 'error' not in value)
-        if not set(value) <= LISTING_ENVELOPE_FIELDS:
+        unknown = set(value) - LISTING_ENVELOPE_FIELDS
+        if prefix == ACCOUNT_LIST:
+            unknown.discard('previous_page')
+        if unknown:
             shape = None
             if prefix == ACCOUNT_LIST:
-                first = next(key for key in value if key not in LISTING_ENVELOPE_FIELDS)
+                first = next(key for key in value if key in unknown)
                 # Do not retain keys supplied by the response; even names can contain private data.
                 name = next((known for known in ENVELOPE_KEY_NAMES if known == first), 'other')
                 shape = (name, JSON_VALUE_TYPES.get(type(value[first]), 'other'))
             raise ListingBlocked("ENVELOPE_KEYS", key_shape=shape)
+        if prefix == ACCOUNT_LIST and 'previous_page' in value:
+            previous = value['previous_page']
+            listing_require("PREVIOUS_PAGE_SHAPE", type(previous) is str
+                            and len(previous) <= ACCOUNT_PREVIOUS_PAGE_MAX_CHARS
+                            and all(' ' <= c <= '~' for c in previous))
+            # Compatibility metadata only. Never parse, retain, compare or fetch this value.
+            del previous
+            saw_previous_page = True
         listing_require("ENVELOPE_RESULTS_LIST", type(value.get('results')) is list)
         rows = value['results']
         listing_require("PAGE_SIZE", len(rows) <= 50)
@@ -260,7 +273,8 @@ def scan_listing(reader, prefix, sources):
         nxt = value.get('next_page'); other = value.get('next')
         listing_require("NEXT_ALIAS", other is None or other == nxt)
         if nxt is None or nxt == '':
-            listing_require("END_COUNT", (total is None and len(rows) < 50) or total == len(seen))
+            listing_require("END_COUNT", (not saw_previous_page and total is None and len(rows) < 50)
+                            or total == len(seen))
             return matches, collision_slots, {'pages': page, 'rows': len(seen)}
         listing_require("NEXT_PRESENCE", type(nxt) is str and len(rows) > 0 and (total is None or len(seen) < total))
         try:
