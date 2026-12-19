@@ -183,3 +183,39 @@ def test_upload_timeout_is_bounded_for_full_resume_batch():
     guard = workflow['jobs']['upload']['if']
     assert "github.actor == 'reihl'" in guard
     assert "github.triggering_actor == 'reihl'" in guard
+
+
+@pytest.mark.parametrize('checkout', ['data-only', 'rejecting-remote'])
+def test_read_only_source_checkout_never_reaches_first_post(tmp_path, checkout):
+    import subprocess
+
+    data = tmp_path / 'package'
+    data.mkdir()
+    (data / 'manifest.yaml').write_text('targets: []\n')
+    if checkout == 'rejecting-remote':
+        remote = tmp_path / 'journal.git'
+
+        def git(*args):
+            subprocess.run(['git', *args], cwd=data, check=True, capture_output=True)
+
+        git('init', '--bare', str(remote))
+        git('init', '-b', 'main')
+        git('add', 'manifest.yaml')
+        git('-c', 'user.name=ZZ', '-c', 'user.email=zz@example.invalid',
+            '-c', 'commit.gpgsign=false', 'commit', '-m', 'ZZ pinned package')
+        git('remote', 'add', 'origin', str(remote))
+        git('push', '-u', 'origin', 'main')
+        hook = remote / 'hooks' / 'pre-receive'
+        hook.write_text('#!/bin/sh\nexit 1\n')
+        hook.chmod(0o700)
+
+    run, *_ = harness(data)
+    with patch.object(g, 'execute') as service, pytest.raises(g.ApiError, match='push failed'):
+        run(sync=True)
+    service.assert_not_called()
+    local = g.load_status(str(data / 'manifest.yaml'))
+    assert next(iter(local['items'].values()))['create_intent'] is True
+    if checkout == 'rejecting-remote':
+        probe = subprocess.run(['git', '--git-dir', str(remote), 'show',
+                                'main:upload-status.yaml'], check=False, capture_output=True)
+        assert probe.returncode != 0
