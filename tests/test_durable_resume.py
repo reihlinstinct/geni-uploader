@@ -186,7 +186,9 @@ def test_upload_timeout_is_bounded_for_full_resume_batch():
 
 
 @pytest.mark.parametrize('checkout', ['data-only', 'rejecting-remote'])
-def test_read_only_source_checkout_never_reaches_first_post(tmp_path, checkout):
+def test_failed_remote_journal_sync_stops_before_service_call(tmp_path, checkout):
+    # Both fixtures are writable locally. Neither qualifies a read-only mount
+    # or a separate writer; this exercises only the current repo_sync contract.
     import subprocess
 
     data = tmp_path / 'package'

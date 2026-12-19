@@ -17,9 +17,10 @@ The reviewed PLAN checkout has a pinned GitHub host key, one exact private ref
 and commit, and bounded ordinary data blobs. It deletes the SSH key before the
 container starts and never mounts a private Git credential in the container.
 Its data-only output is suitable for PLAN, but has no writable remote journal.
-The offline test covers two stopped cases: a package without Git metadata and
-a private Git fixture whose receiver rejects every update. Both must stop
-before any source create or tag call.
+The offline test covers two ways the current repository sync can fail: a
+writable package directory without Git metadata, and a local Git remote whose
+receiver rejects every update. Both must stop before any source create or tag
+call. Neither case models a read-only mount, a separate writer, or live setup.
 
 ## Candidate design, not enabled
 
@@ -33,9 +34,19 @@ before any source create or tag call.
    ref and manifest-directory journal path. It must accept only a reviewed
    next journal transition and reject unexpected parent or content changes.
    Scope the underlying credential to the private data repository, never to a
-   broader account. The credential scope alone is not branch or path control;
-   enforce the fixed ref and journal path in the reviewed writer. Keep it out
-   of the source loader and do not hand a generic GitHub writer to the image.
+   broader account. The credential scope alone is not branch or path control.
+   Run the broker as a separate host process inside the approved job, outside
+   the uploader container. Give the container only a run-bound capability for
+   a local Unix socket; never a GitHub credential, signer, generic writer URL,
+   or caller-chosen path. The broker also checks the socket peer and uses an
+   immutable approved context: run, executor, package digest, ref and journal
+   path. Do not trust those values if supplied only by the client. Each
+   request carries the expected parent/journal digest and the proposed next
+   transition. Validate the transition, commit only the fixed journal file,
+   advance the approved ref without force, then read back the resulting commit
+   and exact journal before acknowledging acceptance. Treat a refusal as a
+   stop, a stale parent as a conflict, and missing or ambiguous readback as
+   unknown acceptance. These outcomes never permit the next source mutation.
 3. Make remote acceptance of each write-ahead checkpoint mandatory before the
    next source-service mutation. On denial, conflict or unknown acceptance,
    stop without further mutations. A fresh process must recover the same
