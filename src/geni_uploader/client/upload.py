@@ -7,7 +7,8 @@ Safety model:
 - GETs retry on transient errors. POSTs are never blindly retried.
 - A write-ahead journal is fsynced and pushed BEFORE every mutation. The
   acknowledged object ID and each tag result are checkpointed BEFORE readback.
-  Push failure stops. A create intent without an ID requires manual review.
+  Push failure stops. An unresolved create only permits a separate one-shot,
+  explicitly approved override; no automatic replay.
 - Acknowledged tags resume through GET only; only not-yet-attempted tags are
   sent. Each target identity is verified. Interrupted tags/identities and429
   block further work until explicit reviewed reconciliation.
@@ -35,6 +36,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 
 from geni_uploader.client import cli_spec
 from geni_uploader.presentation import (
@@ -70,6 +72,8 @@ def _sleep(seconds):
     # E2E mode (loopback fake server only) compresses backoff sleeps.
     time.sleep(0.01 if os.environ.get("GENI_UPLOAD_E2E") == "1" else seconds)
 STATUS_NAME = "upload-status.yaml"
+OVERRIDE_NAME = "resolve-intent-override.json"
+OVERRIDE_EVIDENCE_NAME = "resolve-intent-approval.age"
 
 
 class ApiError(Exception):
@@ -935,10 +939,99 @@ def _journal_is_v1(rec):
     return type(v) is int and v == 1
 
 
+def _unique_json_pairs(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate key")
+        result[key] = value
+    return result
+
+
+def _journal_record_hash(record):
+    return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(",", ":"),
+                                     ensure_ascii=True).encode()).hexdigest()
+
+
+def _eligible_intent(record):
+    return (_journal_is_v1(record) and record.get("status") == "uncertain"
+            and record.get("create_intent") is True and "object_id" in record
+            and record["object_id"] is None and record.get("tags") == {}
+            and "intent_override" not in record and not record.get("blocked")
+            and not record.get("reconcile_readback"))
+
+
+def _prepare_intent_override(args, manifest, status, state):
+    """Validate the private instruction before any vendor reads or mutations."""
+    deny = ApiError("resolve-intent-override refused: invalid approval or scope")
+    digest = getattr(args, "resolve_intent_override", "")
+    head = os.environ.get("GENI_UPLOAD_EXPECT_SHA", "")
+    if (args.no_repo_sync or args.smoke or not re.fullmatch(r"[a-f0-9]{64}", digest)
+            or not re.fullmatch(r"[a-f0-9]{40}", head)
+            or state.get("pending") or state.get("uploaded") or state.get("uncertain")):
+        raise deny
+    manifest_path = os.path.abspath(args.manifest)
+    directory = os.path.dirname(manifest_path)
+    config_path = os.path.join(directory, OVERRIDE_NAME)
+    evidence_path = os.path.join(directory, OVERRIDE_EVIDENCE_NAME)
+    paths = (os.path.basename(manifest_path), STATUS_NAME, OVERRIDE_NAME, OVERRIDE_EVIDENCE_NAME)
+    try:
+        def git(*argv):
+            return subprocess.check_output(["git", *argv], cwd=directory,
+                                           text=True, timeout=30, stderr=subprocess.DEVNULL)
+        if git("rev-parse", "HEAD").strip() != head or any(os.path.islink(os.path.join(
+                directory, name)) for name in paths):
+            raise deny
+        git("ls-files", "--error-unmatch", "--", *paths)
+        if git("status", "--porcelain=v1", "--", *paths):
+            raise deny
+        with open(config_path, "rb") as f:
+            raw = f.read(8193)
+        with open(evidence_path, "rb") as f:
+            evidence = f.read(65537)
+        if (len(raw) > 8192 or hashlib.sha256(raw).hexdigest() != digest
+                or len(evidence) > 65536 or not evidence.startswith(b"age-encryption.org/v1\n")):
+            raise deny
+        spec = json.loads(raw, object_pairs_hook=_unique_json_pairs)
+        with open(manifest_path, "rb") as f:
+            manifest_sha = hashlib.file_digest(f, "sha256").hexdigest()
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        raise deny from exc
+    if (not isinstance(spec, dict) or set(spec) != {
+            "operation", "manifest_sha256", "journal_record_sha256", "expected_account",
+            "approval_record_sha256", "decision", "observation", "approved_at", "expires_at"}
+            or spec["operation"] != "resolve-intent-override"
+            or spec["decision"] != "accept_duplicate_risk_for_one_attempt"
+            or spec["observation"] not in ("not_observed_in_partial_lists",
+                                         "not_observed_in_complete_lists")
+            or spec["manifest_sha256"] != manifest_sha
+            or spec["approval_record_sha256"] != hashlib.sha256(evidence).hexdigest()
+            or not isinstance(spec["expected_account"], str)
+            or not re.fullmatch(r"[1-9][0-9]{0,24}", spec["expected_account"])
+            or type(spec["approved_at"]) is not int or type(spec["expires_at"]) is not int
+            or not spec["approved_at"] <= time.time() < spec["expires_at"]
+            or spec["expires_at"] - spec["approved_at"] > 21600):
+        raise deny
+    items = [(str(t["profile_id"]), kind, item) for t in manifest["targets"]
+             for kind in ("documents", "photos") for item in t.get(kind) or []]
+    target_ids = [str(t["profile_id"]) for t in manifest["targets"]]
+    if len(items) != 1 or len(set(target_ids)) != len(target_ids):
+        raise deny
+    pid, kind, item = items[0]
+    if (kind != "documents" or not item.get("source_url") or item.get("file")
+            or set(target_ids) != {pid, *(str(x) for x in item.get("also_tag") or [])}):
+        raise deny
+    key = f"{pid}:{kind}:{item['title']}"
+    record = status["items"].get(key)
+    if not _eligible_intent(record) or _journal_record_hash(record) != spec["journal_record_sha256"]:
+        raise deny
+    return {"key": key, "approval": spec, "approval_digest": digest}
+
+
 def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
                    token, key, state, state_path, status, manifest_path,
-                   log, sync_repo, targets_by_pid):
-    """Write-ahead journal: a create or tag with an intent is NEVER replayed.
+                   log, sync_repo, targets_by_pid, intent_override=None):
+    """Write-ahead journal with no automatic replay.
 
     Acknowledged operations resume through GET only. Only tags with no intent
     may be sent; identity checks apply on every run. Pending records are pushed
@@ -1017,9 +1110,27 @@ def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
 
     if not rec.get("object_id"):
         if rec.get("create_intent"):
-            raise UncertainWrite("source create has an unresolved intent; manual reconciliation required")
-        rec["create_intent"] = True
-        checkpoint()
+            if (not intent_override or not sync_repo or not _eligible_intent(rec)
+                    or intent_override["key"] != key):
+                raise UncertainWrite("source create has an unresolved intent; manual reconciliation required")
+            approval = intent_override["approval"]
+            if time.time() >= approval["expires_at"]:
+                raise UncertainWrite("source create intent override expired before checkpoint")
+            # Keep the first write unknown. Unique attempt identity prevents concurrent
+            # writers from producing an identical commit and both seeing push success.
+            rec["intent_override"] = {
+                "previous_outcome": "unknown", "status": "consumed_before_post",
+                "approval": approval, "approval_digest": intent_override["approval_digest"],
+                "attempt_id": str(uuid.uuid4()), "consumed_at": int(time.time()),
+                "duplicate_check_required": True,
+            }
+            checkpoint()  # the normal non-force Git push must succeed BEFORE the POST
+            if time.time() >= approval["expires_at"]:
+                raise UncertainWrite("source intent override expired while checkpointing")
+            log.log("  one-shot operator decision consumed; duplicate check required")
+        else:
+            rec["create_intent"] = True
+            checkpoint()
         try:
             res = execute("POST", add_kind, f"{API_BASE}/{base}/add", token, data)
         except (ApiError, UncertainWrite):
@@ -1030,6 +1141,8 @@ def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
         if not oid.isdigit():
             raise UncertainWrite("source add returned no valid object ID; intent preserved")
         rec["object_id"] = oid
+        if rec.get("intent_override"):
+            rec["intent_override"]["acknowledged_object_id"] = oid
         checkpoint()  # acknowledged object ID durable BEFORE primary tag/readback
         log.log(f"  upload acknowledged: {label(item)} -> {base}-{oid}")
     oid = rec["object_id"]
@@ -1088,7 +1201,7 @@ def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
 
 def process_target(t, token, state, state_path, status, manifest_path,
                    log, smoke=False, sync_repo=True, sync_failed=None,
-                   targets_by_pid=None):
+                   targets_by_pid=None, intent_override=None):
     pid = str(t["profile_id"])
     node_id, _display = verify_profile(token, pid, t["expect_name"])
     if node_id != pid:
@@ -1106,6 +1219,10 @@ def process_target(t, token, state, state_path, status, manifest_path,
         not in ("not_found", "resolved", "uploaded")]
     for k, v in status["items"].items():
         if v.get("status") == "uncertain" and k.startswith(f"{pid}:"):
+            if _journal_is_v1(v):
+                if not intent_override:
+                    log.log("  BLOCKED: unresolved durable source intent; manual review required")
+                continue
             log.log(f"  BLOCKED: {k.split(':', 2)[0]}:{k.split(':', 2)[1]} has an "
                     "UNCERTAIN outcome from an earlier run. Check Geni manually, "
                     "then set it to 'not_found' (retry) or 'resolved' (fixed "
@@ -1125,9 +1242,18 @@ def process_target(t, token, state, state_path, status, manifest_path,
             if pending:
                 status["items"][key] = pending
             if _journal_is_v1(status["items"].get(key, {})):
+                if intent_override:
+                    # Presence is enough to stop, not enough to adopt an object.
+                    rows = listings[kind]
+                    if rows is None or any(len(row) == 2 and (
+                            row[0] == item["title"] or row[1] == item["source_url"]) for row in rows):
+                        raise UncertainWrite("override stopped: source listing unavailable or possible match")
+                    for extra in item.get("also_tag") or []:
+                        target = targets_by_pid[str(extra)]
+                        verify_profile(token, str(extra), target["expect_name"])
                 durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
                                token, key, state, state_path, status, manifest_path,
-                               log, sync_repo, targets_by_pid or {})
+                               log, sync_repo, targets_by_pid or {}, intent_override)
                 continue
             if status["items"].get(key, {}).get("status") == "not_found":
                 pass  # user checked Geni: object absent -> safe to retry
@@ -1211,7 +1337,15 @@ def cmd_run(args):
     try:
         m = load_manifest(args.manifest)
         state = load_state(args.state)
-        status = load_status(args.manifest)
+        override_supplied = bool(getattr(args, "resolve_intent_override", ""))
+        status = load_status(args.manifest, strict=override_supplied)
+        intent_override = (_prepare_intent_override(args, m, status, state)
+                           if override_supplied else None)
+        if intent_override:
+            account = execute("GET", "user", f"{API_BASE}/user", token)
+            if (not isinstance(account, dict) or profile_node_number(account.get("id"))
+                    != intent_override["approval"]["expected_account"]):
+                raise ApiError("resolve-intent-override refused: account did not match")
         sync_failed = []
         if not args.no_repo_sync:
             missing = [k for k in state["uploaded"] if k not in status["items"]]
@@ -1236,7 +1370,7 @@ def cmd_run(args):
                 if process_target(t, token, state, args.state, status,
                                   args.manifest, log, smoke=args.smoke,
                                   sync_repo=not args.no_repo_sync,
-                                  sync_failed=sync_failed,
+                                  sync_failed=sync_failed, intent_override=intent_override,
                                   targets_by_pid={str(x["profile_id"]): x
                                                   for x in m["targets"]}):
                     log.log("run end: smoke stop, exit 0")
@@ -1552,6 +1686,9 @@ def main():
     sub.choices["run"].add_argument(
         "--no-repo-sync", action="store_true",
         help=cli_spec.upload_opt("run", "--no-repo-sync").help)
+    sub.choices["run"].add_argument(
+        "--resolve-intent-override", default="", metavar="SHA256",
+        help=cli_spec.upload_opt("run", "--resolve-intent-override").help)
     args = ap.parse_args()
     try:
         return args.fn(args)

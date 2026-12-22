@@ -191,3 +191,19 @@ def test_assistant_plan_refuses_any_changed_envelope(change):
 def test_assistant_never_passes_run_wrapper():
     assert not verdict(gate_line(load()['geni-upload-run-approved.yml']))
     assert verdict(gate_line(load()['geni-upload-plan-approved.yml']))
+
+
+@pytest.mark.parametrize(("mode", "confirm", "digest", "ok"), [
+    ("run", "YES", "a" * 64, True),
+    ("plan", "YES", "a" * 64, False),
+    ("run", "", "a" * 64, False),
+    ("run", "YES", "a" * 63, False),
+    ("run", "YES", "A" * 64, False),
+    ("run", "YES", "a" * 64 + "\n", False),
+])
+def test_executed_override_allowlist(mode, confirm, digest, ok):
+    result = subprocess.run(['bash', '-c', validation_script()],
+                            env={**os.environ, 'MODE': mode, 'CONFIRM': confirm,
+                                 'INTENT_OVERRIDE_SHA256': digest},
+                            capture_output=True, check=False)
+    assert (result.returncode == 0) is ok
