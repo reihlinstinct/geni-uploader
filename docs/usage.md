@@ -352,3 +352,10 @@ writes. Inspect the private plan result before considering `details-repair` with
 Only the user triggers the service workflow from the personal account `reihl`.
 No production run has been verified for this feature. The private Actions quota may block execution until
 1 November; no paid workaround is configured.
+
+### Unknown source create
+
+`--resolve-intent-override SHA256` is a separate, protected, one-shot operator
+option; see [source intent override](source-intent-override.md) for scope,
+audit rules, and the required duplicate check. It is not a retry flag for a
+normal RUN and does not treat a listing miss as proof of absence.

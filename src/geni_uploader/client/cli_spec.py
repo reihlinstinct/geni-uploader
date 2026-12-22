@@ -105,7 +105,9 @@ UPLOAD_COMMANDS: dict[str, Command] = {c.name: c for c in (
          _UPLOAD_LOG, _UPLOAD_STATE,
          Opt("--smoke", None, "upload only the first item, then stop"),
          Opt("--no-repo-sync", None,
-             "do not commit/push upload-status.yaml back to the repo")),
+             "do not commit/push upload-status.yaml back to the repo"),
+         Opt("--resolve-intent-override", "SHA256",
+             "bind a protected one-shot override to the exact private approval file")),
         (("geni-uploader run --manifest packages/batch-01/upload-manifest.yaml --confirm YES",
           "Upload every pending item in the manifest after a clean plan."),)),
     Command(
