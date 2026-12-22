@@ -69,7 +69,7 @@ jobs:
             *) echo "mode rejected"; exit 1 ;;
           esac
           case "$CONFIRM" in ""|YES) ;; *) echo "confirm rejected"; exit 1 ;; esac
-          if [ -n "$INTENT_OVERRIDE_SHA256" ]; then
+          if [ -n "${INTENT_OVERRIDE_SHA256:-}" ]; then
             if [ "$MODE" != "run" ] || [ "$CONFIRM" != "YES" ] ||
                ! [[ "$INTENT_OVERRIDE_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
               echo "intent override rejected"; exit 1
@@ -173,7 +173,7 @@ jobs:
               ARGS=(--token-file /run/geni-token "$MODE" --manifest "$MANIFEST_PATH")
               if [ "$MODE" = "run" ]; then
                 ARGS+=(--confirm "$CONFIRM")
-                if [ -n "$INTENT_OVERRIDE_SHA256" ]; then
+                if [ -n "${INTENT_OVERRIDE_SHA256:-}" ]; then
                   ARGS+=(--resolve-intent-override "$INTENT_OVERRIDE_SHA256")
                 fi
               fi
