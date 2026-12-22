@@ -223,9 +223,11 @@ def test_hosted_override_has_no_other_route():
     assert "github.ref == 'refs/heads/master'" in job["if"]
     assert "github.run_attempt == 1" in job["if"]
     assert "inputs.mode == 'run' && 'geni-upload-write'" in job["environment"]
+    assert "github.event.inputs.intent_override_sha256" not in str(job)
     validate = job["steps"][0]
-    assert validate["env"]["INTENT_OVERRIDE_SHA256"] == "${{ github.event.inputs.intent_override_sha256 }}"
+    assert validate["env"]["INTENT_OVERRIDE_SHA256"] == "${{ inputs.intent_override_sha256 }}"
     assert '[ "$MODE" != "run" ] || [ "$CONFIRM" != "YES" ]' in validate["run"]
     assert '^[a-f0-9]{64}$' in validate["run"]
     run = next(s for s in job["steps"] if s["name"].startswith("Run the pinned container"))
+    assert run["env"]["INTENT_OVERRIDE_SHA256"] == "${{ inputs.intent_override_sha256 }}"
     assert 'ARGS+=(--resolve-intent-override "$INTENT_OVERRIDE_SHA256")' in run["run"]

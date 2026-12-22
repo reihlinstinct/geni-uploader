@@ -14,7 +14,8 @@ existing protected write job with a fresh operator approval.
 
 - The private data commit pins the unchanged manifest, journal, and bounded
   `resolve-intent-override.json` alongside them. The workflow pins that commit
-  and supplies the SHA-256 of the exact JSON bytes. Its fields are:
+  and the operator supplies the SHA-256 of the exact JSON bytes as the direct
+  dispatch input. Reusable workflow callers cannot supply it. Its fields are:
   - `operation`: `resolve-intent-override`.
   - `manifest_sha256`: digest of the unchanged manifest bytes.
   - `journal_record_sha256`: SHA-256 of the exact v1 item's canonical JSON
@@ -33,12 +34,17 @@ existing protected write job with a fresh operator approval.
     valid at most six hours. Use a fresh decision after expiry.
 - The source, OAuth account, target identities and journal binding must match.
   A possible tagged match or unavailable primary listing stops the override.
+  Use a fresh local state directory, as in the hosted container. A reused
+  state with earlier work can stop the override; do not clear the repo journal.
 - Before the second POST the repo must durably record the new decision under
   `intent_override` with a unique attempt ID and `previous_outcome: unknown`.
   The original intent is preserved. A rejected push or expiry stops the request;
   after the consumption checkpoint there is no reuse, even if the process dies
-  before it can send the POST. A second lost acknowledgement leaves both
-  outcomes unresolved and requires manual reconciliation, never a third create.
+  before it can send the POST. If `acknowledged_object_id` is present, the
+  second request returned that object ID; tag/readback still matter. If it is
+  absent after consumption, the second POST may not have been sent, or its
+  response may have been lost. Treat that as unresolved and reconcile manually,
+  never with a third create.
 - After any consumed attempt, inspect both the prior intent and the second run
   for intended success and duplicates. Record the observation against the
   consumed attempt, with an exact document ID for any match where available.
