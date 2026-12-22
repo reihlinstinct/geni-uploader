@@ -1,0 +1,38 @@
+name: Geni uploader credential check (protected, read-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type CHECK to request one authenticated read; no upload or retry'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: geni-primary-rate-probe
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: >-
+      ${{ github.repository == 'reihlinstinct/geni-uploader' &&
+          github.event_name == 'workflow_dispatch' &&
+          github.ref == 'refs/heads/master' && github.run_attempt == 1 &&
+          ((github.actor == 'reihl' && github.triggering_actor == 'reihl') ||
+           (github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct')) &&
+          inputs.confirm == 'CHECK' }}
+    environment: geni-upload-write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: One primary account GET, fixed output only
+        env:
+          TOKEN_PROBE_CREDENTIAL: ${{ secrets.GENI_ACCESS_TOKEN }}
+        run: python3 -I tools/token-probe/check.py
