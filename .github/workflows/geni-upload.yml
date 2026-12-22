@@ -17,6 +17,11 @@ on:
         description: "type YES to allow uploads in run mode"
         default: ""
         required: false
+      intent_override_sha256:
+        description: "optional SHA-256 of the private one-shot intent override (protected RUN only)"
+        type: string
+        default: ""
+        required: false
   workflow_call:
     inputs:
       mode: {required: true, type: string}
@@ -45,7 +50,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
-      IMAGE: ghcr.io/reihlinstinct/geni-uploader@sha256:4f01df330a07165c44c205fba0d27b1de4ad0a1c72d337cb44cc02da3c9a6f68
+      IMAGE: ghcr.io/reihlinstinct/geni-uploader@sha256:cd797c7e893662fed952c1af1e7a775b3d5658d809a42a7f060bcba6e96f877d
       SOURCE_DETAILS_IMAGE_READY: "yes"
       PLAN_SUMMARY_IMAGE_READY: "yes"
       VISUAL_PLAN_IMAGE_READY: "no"
@@ -56,6 +61,7 @@ jobs:
         env:
           MODE: ${{ inputs.mode }}
           CONFIRM: ${{ inputs.confirm }}
+          INTENT_OVERRIDE_SHA256: ${{ github.event.inputs.intent_override_sha256 }}
         run: |
           set -eu
           case "$MODE" in
@@ -63,6 +69,12 @@ jobs:
             *) echo "mode rejected"; exit 1 ;;
           esac
           case "$CONFIRM" in ""|YES) ;; *) echo "confirm rejected"; exit 1 ;; esac
+          if [ -n "$INTENT_OVERRIDE_SHA256" ]; then
+            if [ "$MODE" != "run" ] || [ "$CONFIRM" != "YES" ] ||
+               ! [[ "$INTENT_OVERRIDE_SHA256" =~ ^[a-f0-9]{64}$ ]]; then
+              echo "intent override rejected"; exit 1
+            fi
+          fi
       - name: Install age (pinned release, checksum-verified)
         run: |
           set -euo pipefail
@@ -94,6 +106,7 @@ jobs:
           MODE: ${{ inputs.mode }}
           VISUAL_REVIEW: ${{ inputs.visual_review }}
           CONFIRM: ${{ inputs.confirm }}
+          INTENT_OVERRIDE_SHA256: ${{ github.event.inputs.intent_override_sha256 }}
         run: |
           set +x
           umask 077
@@ -133,7 +146,7 @@ jobs:
               printf 'ZZSENTINEL fake asset bytes\n' > "$RUNNER_TEMP/selftest/asset.jpg" || exit 25
               cat > "$RUNNER_TEMP/selftest/manifest.yaml" <<'SELFTESTEOF' || exit 26
           targets:
-            - profile_id: "0000000000000000001"
+            - profile_id: "990001"
               expect_name: "ZZSENTINEL PERSONA"
               documents:
                 - title: "ZZSENTINEL DOC"
@@ -160,6 +173,9 @@ jobs:
               ARGS=(--token-file /run/geni-token "$MODE" --manifest "$MANIFEST_PATH")
               if [ "$MODE" = "run" ]; then
                 ARGS+=(--confirm "$CONFIRM")
+                if [ -n "$INTENT_OVERRIDE_SHA256" ]; then
+                  ARGS+=(--resolve-intent-override "$INTENT_OVERRIDE_SHA256")
+                fi
               fi
             fi
             if [[ "$MODE" == details-* ]] && [ "${SOURCE_DETAILS_IMAGE_READY:-no}" != "yes" ]; then

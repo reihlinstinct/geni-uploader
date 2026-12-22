@@ -20,9 +20,10 @@ existing protected write job with a fresh operator approval.
   - `journal_record_sha256`: SHA-256 of the exact v1 item's canonical JSON
     (`sort_keys=True`, `ensure_ascii=True`, separators `(',', ':')`).
   - `expected_account`: the verified numeric OAuth account profile ID.
-  - `approval_record_sha256`: digest of a separately retained private or
-    encrypted audit record of the decision and the evidence shown to the
-    operator. Keep the decision text and private evidence out of public logs,
+  - `approval_record_sha256`: digest of `resolve-intent-approval.age`, a bounded
+    encrypted record of the decision and the evidence shown to the operator.
+    Both files, the manifest and the journal must be tracked and clean at the
+    pinned commit. Keep decision text and private evidence out of public logs,
     inputs, and the code repository. This digest is an audit pointer, not an
     authentication substitute for the protected deployment approval.
   - `decision`: `accept_duplicate_risk_for_one_attempt`.

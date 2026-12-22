@@ -73,6 +73,7 @@ def _sleep(seconds):
     time.sleep(0.01 if os.environ.get("GENI_UPLOAD_E2E") == "1" else seconds)
 STATUS_NAME = "upload-status.yaml"
 OVERRIDE_NAME = "resolve-intent-override.json"
+OVERRIDE_EVIDENCE_NAME = "resolve-intent-approval.age"
 
 
 class ApiError(Exception):
@@ -970,16 +971,26 @@ def _prepare_intent_override(args, manifest, status, state):
             or state.get("pending") or state.get("uploaded") or state.get("uncertain")):
         raise deny
     manifest_path = os.path.abspath(args.manifest)
-    config_path = os.path.join(os.path.dirname(manifest_path), OVERRIDE_NAME)
+    directory = os.path.dirname(manifest_path)
+    config_path = os.path.join(directory, OVERRIDE_NAME)
+    evidence_path = os.path.join(directory, OVERRIDE_EVIDENCE_NAME)
+    paths = (os.path.basename(manifest_path), STATUS_NAME, OVERRIDE_NAME, OVERRIDE_EVIDENCE_NAME)
     try:
-        actual_head = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=os.path.dirname(manifest_path),
-            text=True, timeout=30, stderr=subprocess.DEVNULL).strip()
-        if actual_head != head or os.path.islink(config_path):
+        def git(*argv):
+            return subprocess.check_output(["git", *argv], cwd=directory,
+                                           text=True, timeout=30, stderr=subprocess.DEVNULL)
+        if git("rev-parse", "HEAD").strip() != head or any(os.path.islink(os.path.join(
+                directory, name)) for name in paths):
+            raise deny
+        git("ls-files", "--error-unmatch", "--", *paths)
+        if git("status", "--porcelain=v1", "--", *paths):
             raise deny
         with open(config_path, "rb") as f:
             raw = f.read(8193)
-        if len(raw) > 8192 or hashlib.sha256(raw).hexdigest() != digest:
+        with open(evidence_path, "rb") as f:
+            evidence = f.read(65537)
+        if (len(raw) > 8192 or hashlib.sha256(raw).hexdigest() != digest
+                or len(evidence) > 65536 or not evidence.startswith(b"age-encryption.org/v1\n")):
             raise deny
         spec = json.loads(raw, object_pairs_hook=_unique_json_pairs)
         with open(manifest_path, "rb") as f:
@@ -994,8 +1005,7 @@ def _prepare_intent_override(args, manifest, status, state):
             or spec["observation"] not in ("not_observed_in_partial_lists",
                                          "not_observed_in_complete_lists")
             or spec["manifest_sha256"] != manifest_sha
-            or not isinstance(spec["approval_record_sha256"], str)
-            or not re.fullmatch(r"[a-f0-9]{64}", spec["approval_record_sha256"])
+            or spec["approval_record_sha256"] != hashlib.sha256(evidence).hexdigest()
             or not isinstance(spec["expected_account"], str)
             or not re.fullmatch(r"[1-9][0-9]{0,24}", spec["expected_account"])
             or type(spec["approved_at"]) is not int or type(spec["expires_at"]) is not int

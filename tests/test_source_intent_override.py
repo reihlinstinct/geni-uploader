@@ -11,14 +11,14 @@ import yaml
 from geni_uploader.client import upload as g
 
 NOW = 1_800_000_000
-KEY = "123:documents:Synthetic record"
+KEY = "990001:documents:Synthetic record"
 FAKE_URL = "https://example.test/source"
 MANIFEST = {"targets": [
-    {"profile_id": "123", "expect_name": "Primary Example", "documents": [{
-        "title": "Synthetic record", "source_url": FAKE_URL, "also_tag": ["456"],
+    {"profile_id": "990001", "expect_name": "Abqef-2465 Torlin-3352", "documents": [{
+        "title": "Synthetic record", "source_url": FAKE_URL, "also_tag": ["990002"],
         "description_en": "A synthetic record for the offline regression test.",
     }]},
-    {"profile_id": "456", "expect_name": "Extra Example"},
+    {"profile_id": "990002", "expect_name": "Veshka-3935 Droban-6120"},
 ]}
 
 
@@ -31,15 +31,17 @@ def intent(tmp_path, monkeypatch):
     manifest.write_text(yaml.safe_dump(MANIFEST))
     item = MANIFEST["targets"][0]["documents"][0]
     binding = hashlib.sha256(json.dumps({"payload": g.upload_payload(item, "documents"),
-        "primary": "123", "extras": ["456"]}, sort_keys=True).encode()).hexdigest()
+        "primary": "990001", "extras": ["990002"]}, sort_keys=True).encode()).hexdigest()
     record = {"journal_version": 1, "status": "uncertain", "binding": binding,
-              "primary_node": "123", "create_intent": True, "object_id": None, "tags": {},
-              "also_tagged": [], "also_tag_pending": ["456"]}
+              "primary_node": "990001", "create_intent": True, "object_id": None, "tags": {},
+              "also_tagged": [], "also_tag_pending": ["990002"]}
     g.save_status(manifest, {"items": {KEY: record}})
+    evidence = b"age-encryption.org/v1\nSYNTHETIC-HEADER-ONLY-FIXTURE\n"
+    (repo / g.OVERRIDE_EVIDENCE_NAME).write_bytes(evidence)
     spec = {"operation": "resolve-intent-override",
             "manifest_sha256": hashlib.sha256(manifest.read_bytes()).hexdigest(),
             "journal_record_sha256": g._journal_record_hash(record),
-            "approval_record_sha256": "1" * 64, "expected_account": "789",
+            "approval_record_sha256": hashlib.sha256(evidence).hexdigest(), "expected_account": "990003",
             "decision": "accept_duplicate_risk_for_one_attempt",
             "observation": "not_observed_in_partial_lists",
             "approved_at": NOW - 30, "expires_at": NOW + 30}
@@ -66,7 +68,7 @@ def intent(tmp_path, monkeypatch):
     def execute(method, kind, url, token, data=None):
         calls.append((method, kind, url))
         if kind == "user":
-            return {"id": "profile-789"}
+            return {"id": "profile-990003"}
         if kind == "document_add":
             assert pushes[-1]["create_intent"] is True
             assert pushes[-1]["status"] == "uncertain"
@@ -106,7 +108,7 @@ def test_override_consumed_before_write_and_retains_audit(intent):
 
 
 @pytest.mark.parametrize("case", ["expired", "repo-moved", "hash", "manifest-changed",
-                                  "approval-binding", "no-sync", "smoke"])
+                                  "approval-binding", "evidence-binding", "no-sync", "smoke"])
 def test_invalid_scope_stops_before_vendor_read(intent, monkeypatch, case):
     args, seal, calls, pushes = intent
     if case == "expired":
@@ -120,6 +122,8 @@ def test_invalid_scope_stops_before_vendor_read(intent, monkeypatch, case):
             f.write("\n# different bytes\n")
     elif case == "approval-binding":
         seal(journal_record_sha256="9" * 64)
+    elif case == "evidence-binding":
+        seal(approval_record_sha256="9" * 64)
     else:
         setattr(args, "no_repo_sync" if case == "no-sync" else "smoke", True)
     with pytest.raises(g.ApiError, match="invalid approval or scope"):
@@ -168,3 +172,20 @@ def test_unknown_again_blocks_every_future_create_even_with_new_approval(intent,
     args.state = str(fresh_runner / "state.json")
     assert g.cmd_run(args) == 3
     assert [c[1] for c in calls].count("document_add") == 1
+
+
+def test_hosted_override_has_no_other_route():
+    root = Path(__file__).resolve().parents[1]
+    workflow = yaml.safe_load((root / ".github/workflows/geni-upload.yml").read_text())
+    assert workflow[True]["workflow_dispatch"]["inputs"]["intent_override_sha256"]["default"] == ""
+    assert "intent_override_sha256" not in workflow[True]["workflow_call"]["inputs"]
+    job = workflow["jobs"]["upload"]
+    assert "github.ref == 'refs/heads/master'" in job["if"]
+    assert "github.run_attempt == 1" in job["if"]
+    assert "inputs.mode == 'run' && 'geni-upload-write'" in job["environment"]
+    validate = job["steps"][0]
+    assert validate["env"]["INTENT_OVERRIDE_SHA256"] == "${{ github.event.inputs.intent_override_sha256 }}"
+    assert '[ "$MODE" != "run" ] || [ "$CONFIRM" != "YES" ]' in validate["run"]
+    assert '^[a-f0-9]{64}$' in validate["run"]
+    run = next(s for s in job["steps"] if s["name"].startswith("Run the pinned container"))
+    assert 'ARGS+=(--resolve-intent-override "$INTENT_OVERRIDE_SHA256")' in run["run"]
