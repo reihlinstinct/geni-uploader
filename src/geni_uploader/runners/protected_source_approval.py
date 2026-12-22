@@ -15,7 +15,7 @@ from geni_uploader.presentation import plan_report
 from geni_uploader.runners import custody_preflight as custody
 from geni_uploader.runners import source_plan_ssh
 
-IMAGE = 'ghcr.io/reihlinstinct/geni-uploader@sha256:4f01df330a07165c44c205fba0d27b1de4ad0a1c72d337cb44cc02da3c9a6f68'
+IMAGE = 'ghcr.io/reihlinstinct/geni-uploader@sha256:d60157c57eb3e957bcbcc3f0ebeae0c8eb3fbb813728c6c5e5dade0b5d8479fb'
 REPO = 'reihlinstinct/geni-uploader'
 WORKFLOW = '.github/workflows/protected-source-approval.yml'
 

@@ -1,5 +1,6 @@
 """Offline checks for an explicitly approved second create, never a remote test."""
 import argparse
+import copy
 import hashlib
 import json
 import subprocess
@@ -11,6 +12,7 @@ import yaml
 from geni_uploader.client import upload as g
 
 NOW = 1_800_000_000
+REAL_REPO_SYNC = g.repo_sync
 KEY = "990001:documents:Synthetic record"
 FAKE_URL = "https://example.test/source"
 MANIFEST = {"targets": [
@@ -174,11 +176,49 @@ def test_unknown_again_blocks_every_future_create_even_with_new_approval(intent,
     assert [c[1] for c in calls].count("document_add") == 1
 
 
+def test_two_stale_workspaces_can_send_at_most_one_override(intent, monkeypatch):
+    args, _, _, _ = intent
+    package = Path(args.manifest).parent
+    sandbox = package.parent
+    remote = sandbox / "remote.git"
+    def git(directory, *args):
+        return subprocess.check_output(["git", *args], cwd=directory, text=True,
+                                       stderr=subprocess.PIPE).strip()
+    git(sandbox, "init", "--bare", str(remote))
+    git(package, "remote", "add", "origin", str(remote))
+    git(package, "push", "-u", "origin", "HEAD")
+    second = sandbox / "clone"
+    git(sandbox, "clone", str(remote), str(second))
+    second_args = copy.copy(args)
+    second_args.manifest = str(second / "manifest.yaml")
+    second_args.state = str(second / "state.json")
+    second_args.log = str(second / "run.log")
+    monkeypatch.setattr(g, "repo_sync", REAL_REPO_SYNC)
+    calls = []
+    def uncertain_response(method, kind, url, token, data=None):
+        if kind == "user":
+            return {"id": "profile-990003"}
+        assert kind == "document_add"
+        calls.append(kind)
+        raise g.UncertainWrite("simulated lost response")
+    monkeypatch.setattr(g, "execute", uncertain_response)
+    assert g.cmd_run(args) == 3
+    assert g.cmd_run(second_args) == 1
+    assert calls == ["document_add"]
+    first_id = read_record(args)["intent_override"]["attempt_id"]
+    second_id = read_record(second_args)["intent_override"]["attempt_id"]
+    assert first_id != second_id
+    remote_head = git(package, "ls-remote", "origin", "HEAD").split()[0]
+    assert remote_head == git(package, "rev-parse", "HEAD")
+
+
 def test_hosted_override_has_no_other_route():
     root = Path(__file__).resolve().parents[1]
     workflow = yaml.safe_load((root / ".github/workflows/geni-upload.yml").read_text())
-    assert workflow[True]["workflow_dispatch"]["inputs"]["intent_override_sha256"]["default"] == ""
-    assert "intent_override_sha256" not in workflow[True]["workflow_call"]["inputs"]
+    # YAML 1.1 loaders treat the workflow's `on` key as boolean; 1.2 readers do not.
+    events = workflow.get("on", workflow.get(True))
+    assert events["workflow_dispatch"]["inputs"]["intent_override_sha256"]["default"] == ""
+    assert "intent_override_sha256" not in events["workflow_call"]["inputs"]
     job = workflow["jobs"]["upload"]
     assert "github.ref == 'refs/heads/master'" in job["if"]
     assert "github.run_attempt == 1" in job["if"]
