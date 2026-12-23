@@ -381,7 +381,8 @@ def test_reusable_exact_contract_and_no_other_caller():
     assert set(caller['jobs']) == {'upload', 'plan'}
     assert set(job) == {'if', 'uses', 'with', 'secrets'}
     assert job['uses'] == './.github/workflows/protected-source-executor.yml'
-    assert normalize_expression(job['if']) == normalize_expression(RUN_GATE)
+    assert normalize_expression(job['if']) == normalize_expression(
+        RUN_GATE.replace("inputs.mode == 'run' &&", "inputs.mode == 'run' && !inputs.isolated_plan &&"))
     assert job['secrets'] == {'PRIMARY_SOURCE_TOKEN': '${{ secrets.GENI_ACCESS_TOKEN }}',
         'PRIMARY_SOURCE_BUNDLE': '${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}',
         'PROTECTED_SOURCE_PACKAGE_JSON_V2': '${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON_V2 }}',
@@ -445,7 +446,7 @@ def test_plan_only_workflow_contract():
     root = Path(__file__).resolve().parents[1]
     flow = yaml.safe_load((root / '.github/workflows/source-plan-executor.yml').read_text())
     on = flow.get('on', flow.get(True)); assert set(on) == {'workflow_call'}
-    assert set(on['workflow_call']['inputs']) == {'executor_sha', 'config_sha256'}
+    assert set(on['workflow_call']['inputs']) == {'executor_sha', 'config_sha256', 'isolated_plan'}
     job = flow['jobs']['prepare']; assert 'environment' not in job
     text = json.dumps(flow)
     assert 'UPLOAD_SOURCES' not in text and 'GENI_ACCESS_TOKEN' not in text
@@ -481,13 +482,40 @@ def test_plan_caller_predicate_exact_and_secrets_no_inherit():
     expected = RUN_GATE.replace("inputs.mode == 'run'", "inputs.mode == 'plan'").replace("'UPLOAD_SOURCES'", "'PLAN_SOURCES'").replace("inputs.plan_run_id != ''", "inputs.plan_run_id == ''")
     assert normalize_expression(job['if']) == normalize_expression(expected)
     assert job['uses'] == './.github/workflows/source-plan-executor.yml'
-    assert job['secrets'] == {'PRIMARY_SOURCE_TOKEN': '${{ secrets.GENI_ACCESS_TOKEN }}',
-        'PRIMARY_SOURCE_BUNDLE': '${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}',
-        'SOURCE_PLAN_PACKAGE_JSON': '${{ secrets.SOURCE_PLAN_PACKAGE_JSON }}',
-        'FAMILY_TREE_PAT': '${{ secrets.FAMILY_TREE_PAT }}',
-        'FAMILY_TREE_PLAN_SSH_KEY': '${{ secrets.FAMILY_TREE_PLAN_SSH_KEY }}'}
+    expect = {'PRIMARY_SOURCE_TOKEN': '${{ secrets.GENI_ACCESS_TOKEN }}',
+              'PRIMARY_SOURCE_BUNDLE': '${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}'}
+    for old, isolated in (
+        ('SOURCE_PLAN_PACKAGE_JSON', 'ISOLATED_SOURCE_PLAN_PACKAGE_JSON'),
+        ('FAMILY_TREE_PAT', 'ISOLATED_SOURCE_PLAN_TREE_PAT'),
+        ('FAMILY_TREE_PLAN_SSH_KEY', 'ISOLATED_SOURCE_PLAN_SSH_KEY'),
+    ):
+        expect[old] = f"${{{{ secrets[inputs.isolated_plan && '{isolated}' || '{old}'] }}}}"
+    assert job['secrets'] == expect
+    assert job['with']['isolated_plan'] == '${{ inputs.isolated_plan }}'
+    assert not any('ISOLATED_SOURCE_PLAN' in v for v in flow['jobs']['upload']['secrets'].values())
     assert 'FAMILY_TREE_PLAN_SSH_KEY' not in flow['jobs']['upload']['secrets']
     assert 'environment' not in job
+
+
+@pytest.mark.parametrize(('isolated', 'package', 'pat', 'ssh', 'allowed'), [
+    ('true', '', 'ZZ-private-read', '', False),
+    ('true', 'ZZ-package', '', '', False),
+    ('true', 'ZZ-package', 'ZZ-private-read', '', True),
+    ('true', 'ZZ-package', '', 'ZZ-private-read', True),
+    ('false', '', '', '', True),
+])
+def test_isolated_plan_preflight_before_executor(isolated, package, pat, ssh, allowed):
+    import yaml
+    root = Path(__file__).resolve().parents[1]
+    flow = yaml.safe_load((root / '.github/workflows/source-plan-executor.yml').read_text())
+    step = next(x for x in flow['jobs']['prepare']['steps'] if x.get('name') == 'Fixed read-only source preparation')
+    before, _ = step['run'].split('PYTHONPATH=src ', 1)
+    result = subprocess.run(['bash', '-s'], input=before, text=True, capture_output=True, check=False,
+                            env={'SOURCE_ISOLATED_PLAN': isolated, 'SOURCE_PACKAGE_JSON': package,
+                                 'SOURCE_TREE_PAT': pat, 'SOURCE_PLAN_SSH_KEY': ssh})
+    assert (result.returncode == 0) is allowed
+    if not allowed:
+        assert result.stdout.strip() == 'isolated source plan setup missing'
 
 
 @pytest.mark.parametrize('failed_path,last_stage', [

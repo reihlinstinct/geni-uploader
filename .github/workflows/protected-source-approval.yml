@@ -8,6 +8,11 @@ on:
         required: true
         type: choice
         options: [plan, run]
+      isolated_plan:
+        description: Use the isolated private package and read-only credential slots for PLAN only
+        required: false
+        default: false
+        type: boolean
       executor_sha:
         description: Exact reviewed executor commit matching master
         required: true
@@ -32,7 +37,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   upload:
-    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.mode == 'run' && inputs.confirm == 'UPLOAD_SOURCES' && inputs.plan_run_id != '' }}
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.mode == 'run' && !inputs.isolated_plan && inputs.confirm == 'UPLOAD_SOURCES' && inputs.plan_run_id != '' }}
     uses: ./.github/workflows/protected-source-executor.yml
     with:
       mode: ${{ inputs.mode }}
@@ -49,11 +54,13 @@ jobs:
     if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.mode == 'plan' && inputs.confirm == 'PLAN_SOURCES' && inputs.plan_run_id == '' }}
     uses: ./.github/workflows/source-plan-executor.yml
     with:
+      isolated_plan: ${{ inputs.isolated_plan }}
       executor_sha: ${{ inputs.executor_sha }}
       config_sha256: ${{ inputs.config_sha256 }}
     secrets:
       PRIMARY_SOURCE_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
       PRIMARY_SOURCE_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
-      SOURCE_PLAN_PACKAGE_JSON: ${{ secrets.SOURCE_PLAN_PACKAGE_JSON }}
-      FAMILY_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
-      FAMILY_TREE_PLAN_SSH_KEY: ${{ secrets.FAMILY_TREE_PLAN_SSH_KEY }}
+      # Select the secret name before lookup; an empty isolated slot never falls back.
+      SOURCE_PLAN_PACKAGE_JSON: ${{ secrets[inputs.isolated_plan && 'ISOLATED_SOURCE_PLAN_PACKAGE_JSON' || 'SOURCE_PLAN_PACKAGE_JSON'] }}
+      FAMILY_TREE_PAT: ${{ secrets[inputs.isolated_plan && 'ISOLATED_SOURCE_PLAN_TREE_PAT' || 'FAMILY_TREE_PAT'] }}
+      FAMILY_TREE_PLAN_SSH_KEY: ${{ secrets[inputs.isolated_plan && 'ISOLATED_SOURCE_PLAN_SSH_KEY' || 'FAMILY_TREE_PLAN_SSH_KEY'] }}
