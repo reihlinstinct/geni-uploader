@@ -9,7 +9,8 @@ on:
       PRIMARY_SOURCE_TOKEN: {required: true}
       PRIMARY_SOURCE_BUNDLE: {required: true}
       SOURCE_PLAN_PACKAGE_JSON: {required: true}
-      FAMILY_TREE_PAT: {required: true}
+      # PLAN can use SSH instead. The runtime rejects a missing required credential.
+      FAMILY_TREE_PAT: {required: false}
       FAMILY_TREE_PLAN_SSH_KEY: {required: false}
 permissions:
   contents: read
