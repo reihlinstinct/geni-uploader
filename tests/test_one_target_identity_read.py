@@ -1,0 +1,135 @@
+import hashlib
+import urllib.error
+
+import pytest
+
+from tools.one_target_identity_read import (
+    Stop,
+    canonical,
+    checked,
+    collect,
+    transport,
+)
+
+C = {'schema': 1, 'owner_id': 'profile-990001', 'target_guid': '990003',
+         'target_name': 'ZZ Synthetic Person', 'source_sha256': 'f' * 64, 'recipient': 'age1'+'x'*58, 'expires_at': 500}
+PROFILE = {'id': 'profile-990002', 'guid': C['target_guid'], 'first_name': 'ZZ', 'middle_name': 'Synthetic', 'last_name': 'Person', 'is_alive': False}
+
+
+def test_checked():
+    raw = canonical(C)
+    assert checked(raw, hashlib.sha256(raw).hexdigest(), 100) == C
+    for digest, now in (('e'*64,100), (hashlib.sha256(raw).hexdigest(),501)):
+        with pytest.raises(Stop):
+            checked(raw,digest,now)
+
+
+@pytest.mark.parametrize('alive', [True, False])
+def test_identity_receipt_exact_two_calls(alive):
+    calls = []
+    replies = iter([{'id': C['owner_id']}, dict(PROFILE, is_alive=alive)])
+    def get(path):
+        calls.append(path)
+        return next(replies)
+    assert collect(C, get) == {'served_id': 'profile-990002', 'guid': C['target_guid'],
+                               'identity_match': True, 'is_alive': alive, 'documents_read': False,
+                               'write_ready': False}
+    assert len(calls) == 2 and '/documents' not in ''.join(calls)
+
+
+@pytest.mark.parametrize('change', [{'guid':'990009'}, {'first_name':'ZZWrong'}, {'id':None},
+                                   {'is_alive':None}, {'is_alive':0}, {'is_alive':'false'}])
+def test_partial_or_mismatched_evidence_never_yields_receipt(change):
+    replies = iter([{'id': C['owner_id']}, dict(PROFILE, **change)])
+    with pytest.raises(Stop):
+        collect(C, lambda _: next(replies))
+
+
+@pytest.mark.parametrize(('status','label'),[(401,'access-denied'),(403,'access-denied'),(429,'rate-limited')])
+def test_denial_is_not_retried(status,label):
+    calls=[]
+    class Opener:
+        def open(self, request, timeout):
+            calls.append(request.get_method())
+            raise urllib.error.HTTPError(request.full_url,status,'ZZ',{},None)
+    get=transport(C,'ZZsynthetictoken',wall=lambda:100,monotonic=lambda:10,sleep=lambda _:None,opener=Opener())
+    with pytest.raises(Stop,match=label):
+        collect(C,get)
+    assert calls==['GET']
+    with pytest.raises(Stop,match='request-gate'):
+        get('/api/user/uploaded-documents')
+    assert calls==['GET']
+
+
+def test_native_envelope_and_sealed_minimal_output(monkeypatch, tmp_path):
+    import json
+
+    from tools import one_target_identity_read as p
+
+    raw = canonical(C)
+    sha = 'a' * 40
+    digest = hashlib.sha256(raw).hexdigest()
+    env = {
+        'GITHUB_REPOSITORY': p.gate.REPO, 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+        'GITHUB_REF': 'refs/heads/master', 'GITHUB_ACTOR': 'reihlinstinct',
+        'GITHUB_TRIGGERING_ACTOR': 'reihlinstinct', 'GITHUB_RUN_ATTEMPT': '1',
+        'ONE_TARGET_READ_CONFIRM': p.CONFIRM, 'GITHUB_RUN_ID': '100',
+        'ONE_TARGET_READ_EXECUTOR_SHA': sha, 'GITHUB_SHA': sha,
+        'ONE_TARGET_READ_CONFIG_SHA256': digest, 'ONE_TARGET_READ_CONFIG_JSON': raw.decode(),
+        'ONE_TARGET_READ_OUTPUT_DIR': str(tmp_path / 'evidence'), 'GENI_ACCESS_TOKEN': 'ZZsynthetic',
+    }
+    actor = {'login': 'reihlinstinct'}
+    run = {'head_sha': sha, 'path': p.WORKFLOW, 'event': 'workflow_dispatch', 'actor': actor,
+           'triggering_actor': actor, 'run_attempt': 1, 'head_branch': 'master',
+           'display_title': 'one-target-identity-read:' + digest + ':' + sha}
+    policy = {'can_admins_bypass': False,
+              'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True},
+              'protection_rules': [{'type': 'required_reviewers', 'prevent_self_review': True,
+                                    'reviewers': [{'reviewer': {'login': 'reihl'}}]}, {'type': 'branch_policy'}]}
+    data = {'actions/runs/100': run, 'environments/' + p.ENVIRONMENT: policy,
+            'environments/' + p.ENVIRONMENT + '/deployment-branch-policies':
+                {'total_count': 1, 'branch_policies': [{'name': 'master', 'type': 'branch'}]}}
+    checked_owner = []
+    monkeypatch.setattr(p.primary_household_read, 'admission', lambda raw, token, owner: checked_owner.append(owner))
+    responses = iter([{'id': C['owner_id']}, PROFILE])
+    clear = []
+
+    def seal(recipient, blob):
+        assert recipient == C['recipient']
+        clear.append(json.loads(blob))
+        return b'ZZsynthetic-ciphertext'
+
+    for bad_run in (dict(run, trigger_actor={'login': 'ZZwrong'}, triggering_actor={'login': 'ZZwrong'}),
+                    dict(run, display_title='ZZwrong'), dict(run, head_sha='b' * 40)):
+        with pytest.raises(Stop, match='native-run'):
+            p.execute(env, dict(data, **{'actions/runs/100': bad_run}).__getitem__, clock=lambda: 100, seal=seal)
+    assert not clear and not checked_owner and not (tmp_path / 'evidence').exists()
+    assert p.execute(env, data.__getitem__, clock=lambda: 100,
+                     factory=lambda *args, **kwargs: lambda _: next(responses), seal=seal) == 'complete'
+    assert checked_owner == [C['owner_id']]
+    assert [r['phase'] for r in clear] == ['preflight-seal', 'READ_COMPLETE']
+    assert clear[1]['served_id'] == PROFILE['id'] and clear[1]['write_ready'] is False
+    assert clear[1]['is_alive'] is False and clear[1]['documents_read'] is False
+    assert 'served_id' not in clear[0] and 'guid' not in clear[0]
+    assert all(PROFILE['first_name'] not in json.dumps(r) for r in clear)
+    assert sorted(x.name for x in (tmp_path / 'evidence').iterdir()) == ['preflight.age', 'result.age']
+
+
+def test_workflow_entry_and_encrypted_output_are_fixed():
+    from pathlib import Path
+
+    import yaml
+
+    from tools import one_target_identity_read as p
+
+    flow = yaml.safe_load((Path(__file__).resolve().parents[1] / p.WORKFLOW).read_text())
+    on = flow.get('on', flow.get(True))
+    assert set(on) == {'workflow_dispatch'}
+    assert set(on['workflow_dispatch']['inputs']) == {'executor_sha', 'config_sha256', 'confirm'}
+    job, = flow['jobs'].values()
+    assert job['environment'] == p.ENVIRONMENT
+    assert flow['permissions'] == {'contents': 'read', 'actions': 'read'}
+    reader = next(s for s in job['steps'] if 'ONE_TARGET_READ_CONFIG_JSON' in s.get('env', {}))
+    assert reader['env']['ONE_TARGET_READ_CONFIG_JSON'] == '${{ secrets.ONE_TARGET_READ_CONFIG_JSON }}'
+    assert not ({'FAMILY_TREE_PAT', 'SOURCE_RECONCILE_JSON', 'SOURCE_PLAN_PACKAGE_JSON'} & reader['env'].keys())
+    assert job['steps'][-1]['with']['path'].endswith('/*.age')

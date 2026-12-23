@@ -281,3 +281,35 @@ before starting the source executor. No credential or package value belongs in
 workflow inputs, code or logs. No isolated selector is accepted by RUN, and the
 existing RUN package mapping and protected approval environment are unchanged.
 A successful isolated PLAN does not stage or authorize any RUN.
+
+## One-target identity receipt (GET only)
+
+The separate `one-target-identity-read.yml` workflow can discover the served
+internal node for one independently pinned GUID and name. It first checks the
+existing app's attested owner, then makes only the field-limited profile GET.
+It never reads tagged documents, relatives, or account-wide listings. It never
+refreshes a credential, clears a journal, or authorizes uploads.
+
+Use a dedicated `ONE_TARGET_READ_CONFIG_JSON` only inside the existing
+`secondary-readonly-evidence` protection, with no repository-scope copy. The
+closed JSON contains `schema` (1), `owner_id`, `target_guid`, `target_name`,
+`source_sha256` for the approved source, `recipient` (only the specifically
+approved user-controlled age public recipient) and `expires_at` (Unix epoch
+within the next hour). Use the existing attested app credential in place.
+Do not touch shared package slots or change the native review gate. Remove the
+one-use configuration after the run, not while it is awaiting approval.
+
+Maintainer stages a first-attempt `master` dispatch with only the reviewed
+executor SHA, the canonical private configuration SHA-256 (key-sorted UTF-8,
+compact separators), and `READ_ONLY_ONE_TARGET_IDENTITY`. The existing sole
+reviewer authorizes the exact run. `ONE_TARGET_READ_EXECUTOR_SHA`,
+`ONE_TARGET_READ_CONFIG_SHA256`, and `ONE_TARGET_READ_CONFIRM` come only from
+the validated dispatch. `ONE_TARGET_READ_OUTPUT_DIR` is the runner scratch
+path for ciphertext. The workflow refuses to start the Geni read if sealing
+its preflight evidence fails.
+
+Only the short-lived encrypted result contains served ID, GUID, a match Boolean,
+explicit Boolean `is_alive`, and run/config/source bindings. The public log
+contains only fixed execution status; do not publish decrypted evidence. The
+receipt is identity evidence for private review, not proof of duplicate coverage
+or a write authorization. Access denial and throttling stop without retries.

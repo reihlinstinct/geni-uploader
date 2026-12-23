@@ -83,6 +83,9 @@ ENV_DOCS = {
         'UNION_CHILD_CONFIG_JSON', 'UNION_CHILD_CONFIG_SHA256', 'UNION_CHILD_CONFIRM',
         'UNION_CHILD_DEBUG', 'UNION_CHILD_EXECUTOR_SHA', 'UNION_CHILD_OUTPUT_DIR',
         'UNION_CHILD_TREE_PAT')},
+    **{key: ['docs/protected-source-approval.md'] for key in (
+        'ONE_TARGET_READ_CONFIG_JSON', 'ONE_TARGET_READ_CONFIG_SHA256',
+        'ONE_TARGET_READ_EXECUTOR_SHA', 'ONE_TARGET_READ_CONFIRM', 'ONE_TARGET_READ_OUTPUT_DIR')},
     'RECONCILE_INCLUDE_FAILURE_STAGE': ['docs/source-read-reconcile.md'],
     'RECONCILE_INCLUDE_ACCOUNT_FAILURE_DETAIL': ['docs/source-read-reconcile.md'],
     'RECONCILE_INCLUDE_VALIDATION_RULE': ['docs/source-read-reconcile.md'],
