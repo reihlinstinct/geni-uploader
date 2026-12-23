@@ -281,3 +281,34 @@ before starting the source executor. No credential or package value belongs in
 workflow inputs, code or logs. No isolated selector is accepted by RUN, and the
 existing RUN package mapping and protected approval environment are unchanged.
 A successful isolated PLAN does not stage or authorize any RUN.
+
+### Separate strict package slot
+
+The default route and isolated PLAN-only route retain their bindings before
+strict activation. Setting a strict image pin stops legacy schema-1 execution
+through this workflow, even if the configured pin is unusable. The
+optional `separate_package` input is mutually exclusive with `isolated_plan` and
+requires the strict schema and an independently qualified strict image pin. An
+unset pin stops both PLAN and RUN. Neither the package nor the dispatch input
+can supply the image reference or choose the legacy image for this slot.
+
+`SOURCE_SEPARATE_PACKAGE` is set by the reviewed workflow from that Boolean
+input, not by the package. The runner accepts only `true` and `false`; `false`
+is the default. It rejects a separate slot without the strict package and the
+scoped HTTPS read credential.
+
+PLAN reads the approved package and the scoped HTTPS read credential from the
+separate PLAN bindings. RUN reads its separate package and credential only in
+`father-create`; the caller does not pass separate RUN secrets. Provision only
+under existing authorization, with the same canonical package in both slots
+and no repository-scope copies of the RUN names. Do not dispatch against an
+empty, mismatched, or ambiguous binding. The slot marker, exact digest and
+executor are included in the run name, so a legacy/isolated PLAN result cannot
+be substituted for a separate PLAN. The existing mandatory deployment review,
+expiry, one-use gate, fixed confirmations and encrypted outputs still apply.
+
+This change prepares the runner and workflows only. The legacy root Dockerfile,
+legacy engine source and legacy publisher stay unchanged. The separate slot
+remains inactive while `STRICT_SOURCE_IMAGE` is unset. Strict engine source and
+its tests are maintained at the independently qualified image source revision,
+not substituted into the legacy build context.

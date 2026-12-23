@@ -2,6 +2,7 @@ name: Geni protected - source executor (reusable only)
 on:
   workflow_call:
     inputs:
+      separate_package: {required: false, default: false, type: boolean}
       mode: {required: true, type: string}
       executor_sha: {required: true, type: string}
       config_sha256: {required: true, type: string}
@@ -42,10 +43,11 @@ jobs:
           SOURCE_MODE: ${{ inputs.mode }}
           SOURCE_EXECUTOR_SHA: ${{ inputs.executor_sha }}
           SOURCE_CONFIG_SHA256: ${{ inputs.config_sha256 }}
+          SOURCE_SEPARATE_PACKAGE: ${{ inputs.separate_package }}
           SOURCE_PLAN_RUN_ID: ${{ inputs.plan_run_id }}
           SOURCE_CONFIRM: ${{ inputs.confirm }}
-          SOURCE_PACKAGE_JSON: ${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON_V2 }}
-          SOURCE_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
+          SOURCE_PACKAGE_JSON: ${{ secrets[inputs.separate_package && 'SEPARATE_SOURCE_RUN_PACKAGE_JSON' || 'PROTECTED_SOURCE_PACKAGE_JSON_V2'] }}
+          SOURCE_TREE_PAT: ${{ secrets[inputs.separate_package && 'SEPARATE_SOURCE_RUN_TREE_PAT' || 'FAMILY_TREE_PAT'] }}
           PRIMARY_SOURCE_TOKEN: ${{ secrets.PRIMARY_SOURCE_TOKEN }}
           PRIMARY_SOURCE_BUNDLE: ${{ secrets.PRIMARY_SOURCE_BUNDLE }}
           SOURCE_TEMP: ${{ runner.temp }}/protected-source
