@@ -447,6 +447,13 @@ def test_plan_only_workflow_contract():
     flow = yaml.safe_load((root / '.github/workflows/source-plan-executor.yml').read_text())
     on = flow.get('on', flow.get(True)); assert set(on) == {'workflow_call'}
     assert set(on['workflow_call']['inputs']) == {'executor_sha', 'config_sha256', 'isolated_plan'}
+    assert on['workflow_call']['secrets'] == {
+        'PRIMARY_SOURCE_TOKEN': {'required': True},
+        'PRIMARY_SOURCE_BUNDLE': {'required': True},
+        'SOURCE_PLAN_PACKAGE_JSON': {'required': True},
+        'FAMILY_TREE_PAT': {'required': False},
+        'FAMILY_TREE_PLAN_SSH_KEY': {'required': False},
+    }
     job = flow['jobs']['prepare']; assert 'environment' not in job
     text = json.dumps(flow)
     assert 'UPLOAD_SOURCES' not in text and 'GENI_ACCESS_TOKEN' not in text
