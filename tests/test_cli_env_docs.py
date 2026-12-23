@@ -35,6 +35,7 @@ ENTRY_POINTS = {
     'tools/check_private_terms.py': ['docs/synthetic-personas.md'],
     'tools/private_source_preflight.py': ['docs/private-source-preflight.md'],
     'tools/image_descriptor.py': ['docs/image-release.md'],
+    'tools/strict_image/strict_release.py': ['docs/strict-image-release/README.md'],
     'tools/build_man_pages.py': ['README.md'],
 }
 
@@ -223,6 +224,7 @@ MARKERS = {
     'tools/render_persona_docs.py': 'tools/render_persona_docs.py',
     'tools/check_private_terms.py': 'tools/check_private_terms.py',
     'image_descriptor.py': 'tools/image_descriptor.py',
+    'tools/strict_image/strict_release.py': 'tools/strict_image/strict_release.py',
     'build_man_pages.py': 'tools/build_man_pages.py',
 }
 

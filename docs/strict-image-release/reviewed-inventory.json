@@ -1,0 +1,86 @@
+{
+  "status": "expected_source_inventory_only_not_a_release_descriptor",
+  "reviewed_tree": "7ddbc193b0282643cebc39bda53feb1a247e99a8",
+  "comparison_parent": "ac0e37aaeb335965a9d8898d3cb76665c2832820",
+  "dockerfile_sha256": "e6a2614e957a2b1f5f455b169dfe1c4601021ec871f1c996dffcaf597bcad277",
+  "entrypoint": "/usr/local/bin/geni-uploader-entrypoint",
+  "strict_runtime_pin_set": false,
+  "destinations": {
+    "/opt/cli_spec.py": {
+      "source": "src/geni_uploader/client/cli_spec.py",
+      "sha256": "ccc1c3b36b32f41b7d8e48e9b1426aec21e4857b9c8b2cae4db6d2b0538ed796"
+    },
+    "/opt/geni_upload.py": {
+      "source": "src/geni_uploader/client/upload.py",
+      "sha256": "8554aeb42e030a77c28d17aa2e40fd58628021ea9b59ab2e91f682367d39812c"
+    },
+    "/opt/pkg/geni_uploader/__init__.py": {
+      "source": "src/geni_uploader/__init__.py",
+      "sha256": "e9d75446b78410594054aa4e873ed011eb9ae3ff9e8e52592a3dd8e0c7715b5c"
+    },
+    "/opt/pkg/geni_uploader/client/__init__.py": {
+      "source": "src/geni_uploader/client/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "/opt/pkg/geni_uploader/client/cli_spec.py": {
+      "source": "src/geni_uploader/client/cli_spec.py",
+      "sha256": "ccc1c3b36b32f41b7d8e48e9b1426aec21e4857b9c8b2cae4db6d2b0538ed796"
+    },
+    "/opt/pkg/geni_uploader/client/source_admission.py": {
+      "source": "src/geni_uploader/client/source_admission.py",
+      "sha256": "bc8f9a187dcafd9ad34ce8cca2daa8f2389ee30c806fb243bc187d5d12dbf3ca"
+    },
+    "/opt/pkg/geni_uploader/client/source_details.py": {
+      "source": "src/geni_uploader/client/source_details.py",
+      "sha256": "70a4e6a45a6e8d7bd13347bcec8aea24e2cbab93870546214fb4d12f1cb80081"
+    },
+    "/opt/pkg/geni_uploader/client/upload.py": {
+      "source": "src/geni_uploader/client/upload.py",
+      "sha256": "8554aeb42e030a77c28d17aa2e40fd58628021ea9b59ab2e91f682367d39812c"
+    },
+    "/opt/pkg/geni_uploader/core/__init__.py": {
+      "source": "src/geni_uploader/core/__init__.py",
+      "sha256": "79171182d3e8f8a57611a23167b4dbc2dad3a52bfb5d58f3c7122e675852bde9"
+    },
+    "/opt/pkg/geni_uploader/core/source_preflight.py": {
+      "source": "src/geni_uploader/core/source_preflight.py",
+      "sha256": "b9977c48859b509788c121c2f341853957884e1511be9b3de6810fbe54ed1bbc"
+    },
+    "/opt/pkg/geni_uploader/presentation/__init__.py": {
+      "source": "src/geni_uploader/presentation/__init__.py",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "/opt/pkg/geni_uploader/presentation/plan_report.py": {
+      "source": "src/geni_uploader/presentation/plan_report.py",
+      "sha256": "ca4628427ec4911a19c6dd67da884b9a109a3e65491cc0aa3aabde6c1b978be7"
+    },
+    "/opt/pkg/geni_uploader/presentation/visual_plan.py": {
+      "source": "src/geni_uploader/presentation/visual_plan.py",
+      "sha256": "8b7fef09c2ab5d473cf70591af5853d13025aa96c50fc200e23e97d7c349696b"
+    },
+    "/opt/plan_report.py": {
+      "source": "src/geni_uploader/presentation/plan_report.py",
+      "sha256": "ca4628427ec4911a19c6dd67da884b9a109a3e65491cc0aa3aabde6c1b978be7"
+    },
+    "/opt/source_details.py": {
+      "source": "src/geni_uploader/client/source_details.py",
+      "sha256": "70a4e6a45a6e8d7bd13347bcec8aea24e2cbab93870546214fb4d12f1cb80081"
+    },
+    "/opt/visual_plan.py": {
+      "source": "src/geni_uploader/presentation/visual_plan.py",
+      "sha256": "8b7fef09c2ab5d473cf70591af5853d13025aa96c50fc200e23e97d7c349696b"
+    },
+    "/usr/local/bin/geni-uploader-entrypoint": {
+      "source": "entrypoint.sh",
+      "sha256": "ref:legacy-entrypoint-digest"
+    }
+  },
+  "older_no_push_inventory_diff": [],
+  "qualification_still_required": [
+    "signed_candidate_commit_and_exact_tree",
+    "native_baked_byte_receipt",
+    "authorized_separate_registry_release",
+    "independent_immutable_manifest_config_and_layers_readback",
+    "separate_approved_pin_change"
+  ]
+}
