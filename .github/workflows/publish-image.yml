@@ -29,6 +29,20 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4, pinned
+        with:
+          fetch-depth: 0  # the exact legacy engine revision must be available
+      - name: Require the legacy build context before publishing
+        run: |
+          set -euo pipefail
+          LEGACY_BUILD_REVISION=8447ae01fa634b194e4f0fee5f1bb15c444867db
+          # The publisher below builds this checkout, not the historical tree.
+          # Stop before Docker or registry login if this is a strict build root.
+          if ! git --no-replace-objects show "$LEGACY_BUILD_REVISION:Dockerfile" | cmp -s - Dockerfile; then
+            echo 'Legacy publish blocked: root Dockerfile does not match the fixed legacy build.' >&2
+            exit 1
+          fi
+          python3 -c 'import json, sys; d = json.load(open("docs/image-release.json")); sys.exit(None if d.get("engine_revision") == sys.argv[1] else "Legacy publish blocked: descriptor revision differs from the fixed legacy build.")' "$LEGACY_BUILD_REVISION"
+          GIT_NO_REPLACE_OBJECTS=1 python3 tools/image_provenance.py docs/image-release.json
       - name: Build the generic image
         run: |
           set -euo pipefail
