@@ -4,6 +4,7 @@ on:
     inputs:
       executor_sha: {required: true, type: string}
       config_sha256: {required: true, type: string}
+      isolated_plan: {required: false, default: false, type: boolean}
     secrets:
       PRIMARY_SOURCE_TOKEN: {required: true}
       PRIMARY_SOURCE_BUNDLE: {required: true}
@@ -38,6 +39,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           SOURCE_EXECUTOR_SHA: ${{ inputs.executor_sha }}
           SOURCE_CONFIG_SHA256: ${{ inputs.config_sha256 }}
+          SOURCE_ISOLATED_PLAN: ${{ inputs.isolated_plan }}
           SOURCE_PACKAGE_JSON: ${{ secrets.SOURCE_PLAN_PACKAGE_JSON }}
           SOURCE_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
           SOURCE_PLAN_SSH_KEY: ${{ secrets.FAMILY_TREE_PLAN_SSH_KEY }}
@@ -47,6 +49,11 @@ jobs:
         run: |
           set +x
           umask 077
+          if [ "$SOURCE_ISOLATED_PLAN" = "true" ] &&
+             { [ -z "$SOURCE_PACKAGE_JSON" ] || { [ -z "$SOURCE_TREE_PAT" ] && [ -z "$SOURCE_PLAN_SSH_KEY" ]; }; }; then
+            echo 'isolated source plan setup missing'
+            exit 1
+          fi
           PYTHONPATH=src python3 -m geni_uploader.runners.protected_source_approval --plan-only
       - name: Preserve encrypted source evidence
         if: always()

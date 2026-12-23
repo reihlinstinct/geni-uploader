@@ -269,3 +269,15 @@ client's original adaptive spacing after the same initial gap. No identity,
 listing or package check is skipped; hitting HTTP 429 still stops without an
 automatic retry. If the job cannot complete within its existing timeout, no
 partial report qualifies. Protected RUN is not paced differently by this change.
+
+### Isolated PLAN slot
+
+Set `isolated_plan` for an authorized PLAN using the isolated package and its
+separate read-only private-repository credential. The executor still verifies
+that the canonical package matches the supplied digest before any Geni request.
+The PLAN caller selects secret names before looking up values, so an empty
+isolated slot cannot fall back to the defaults. Missing isolated setup stops
+before starting the source executor. No credential or package value belongs in
+workflow inputs, code or logs. No isolated selector is accepted by RUN, and the
+existing RUN package mapping and protected approval environment are unchanged.
+A successful isolated PLAN does not stage or authorize any RUN.
