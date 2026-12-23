@@ -1,0 +1,40 @@
+name: Primary owner binding (one GET, no upload)
+run-name: 'primary-owner-binding:${{ inputs.executor_sha }}'
+
+on:
+  workflow_dispatch:
+    inputs:
+      executor_sha:
+        description: Exact reviewed executor commit matching master
+        required: true
+        type: string
+      confirm:
+        description: VERIFY_PRIMARY_OWNER_ONLY
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: geni-upload
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.confirm == 'VERIFY_PRIMARY_OWNER_ONLY' }}
+    environment: primary-readonly-checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the attested primary owner using the upload gate's GET
+        env:
+          GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
+          GENI_OAUTH_REFRESH_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
+        run: |
+          set +x
+          PYTHONPATH=src python3 tools/primary_owner_binding_read.py
