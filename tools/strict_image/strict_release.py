@@ -6,9 +6,9 @@ nor accesses Geni. Independent receipt checks accept pre-collected blob bytes.
 """
 import hashlib
 import json
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 HERE = Path(__file__).resolve().parents[2] / 'docs' / 'strict-image-release'
 HEAD = '7c8e6953765b36645c350c3a7a924e3a64e5094b'
@@ -201,14 +201,14 @@ def check_build(inspect_raw, baked_raw, history_raw):
     history = [doc(line) for line in history_raw.splitlines()]
     need(0 < len(history) <= 40, 'image history is missing or too broad')
     forbidden = re.compile(r'--mount=type=secret|(?:git|api)\s+clone|ghp_[a-z0-9]|github_pat_[a-z0-9]|'
-                           r'geni_(?:access|oauth)|family_tree|private_packages|research/private', re.I)
+                           r'geni_(?:access|oauth)|family_tree|private_packages|research/private', re.IGNORECASE)
     need(all(isinstance(row.get('CreatedBy'), str) and not forbidden.search(row['CreatedBy'])
              for row in history), 'unexpected history material')
 
 
 def public_registry():
     from urllib.error import HTTPError
-    from urllib.request import build_opener, HTTPRedirectHandler, Request
+    from urllib.request import HTTPRedirectHandler, Request, build_opener
 
     class NoRedirect(HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):

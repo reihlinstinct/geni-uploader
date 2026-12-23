@@ -1,12 +1,13 @@
 import json
 import os
-from pathlib import Path
+import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-import sys
 import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "strict_image"))
 import strict_release as r
 
@@ -27,9 +28,9 @@ class SourceTests(unittest.TestCase):
             if 'engine_revision' in result:
                 result['files'][r.ENTRYPOINT] = 'f' * 64
             return result
-        with patch.object(r, 'doc', side_effect=edit):
-            with self.assertRaisesRegex(ValueError, 'reviewed receipt commitment changed'):
-                r.inventory()
+        with (patch.object(r, 'doc', side_effect=edit),
+              self.assertRaisesRegex(ValueError, 'reviewed receipt commitment changed')):
+            r.inventory()
 
     def test_worktree_not_used(self):
         repo = os.environ.get('GENI_EXACT_SOURCE_REPO')
@@ -60,9 +61,9 @@ class SourceTests(unittest.TestCase):
         def changed(*args):
             b = real_git(*args)
             return b + b'\nADD . /unexpected' if args[-1].endswith(':Dockerfile') else b
-        with patch.object(r, 'git', side_effect=changed):
-            with self.assertRaisesRegex(ValueError, 'source digest mismatch: Dockerfile'):
-                r.reviewed_context(repo)
+        with (patch.object(r, 'git', side_effect=changed),
+              self.assertRaisesRegex(ValueError, 'source digest mismatch: Dockerfile')):
+            r.reviewed_context(repo)
 
 
 class RegistryTests(unittest.TestCase):
