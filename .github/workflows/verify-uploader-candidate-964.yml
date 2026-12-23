@@ -1,0 +1,73 @@
+name: Verify uploader image candidate 964 (no registry push)
+
+on:
+  workflow_dispatch:
+    inputs:
+      executor_sha:
+        description: Exact reviewed executor commit on master
+        required: true
+        type: string
+      confirm:
+        description: VERIFY_IMAGE_964_OFFLINE
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-uploader-candidate-964
+  cancel-in-progress: false
+
+jobs:
+  verify-image:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.confirm == 'VERIFY_IMAGE_964_OFFLINE' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      SOURCE_SHA: 3afda9609997d3abb96505fc2e86a3b50d43b7e3
+      SOURCE_TREE: 63379124b060d0cbf49c66f33e7c7c4febb0e735
+      LOCAL_TAG: geni-uploader-candidate:964
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 3afda9609997d3abb96505fc2e86a3b50d43b7e3
+          persist-credentials: false
+      - name: Build the reviewed production Dockerfile and verify the local image
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$SOURCE_TREE"
+          test -z "$(git status --porcelain)"
+          docker build --pull --tag "$LOCAL_TAG" .
+          python3 tools/image_descriptor.py --list-copies > "$RUNNER_TEMP/candidate-copy-map"
+          mapfile -t pairs < "$RUNNER_TEMP/candidate-copy-map"
+          test "${#pairs[@]}" -eq 17
+          receipt="$RUNNER_TEMP/candidate-build-receipt"
+          for pair in "${pairs[@]}"; do
+            src="${pair% *}"
+            dest="${pair##* }"
+            baked="$(docker run --rm --network none --entrypoint sha256sum "$LOCAL_TAG" "$dest" | cut -d' ' -f1)"
+            expected="$(git show "HEAD:$src" | sha256sum | cut -d' ' -f1)"
+            test "$baked" = "$expected"
+            printf '%s  %s\n' "$baked" "$dest" >> "$receipt"
+          done
+          test "$(docker image inspect --format '{{json .Config.Entrypoint}}' "$LOCAL_TAG")" = '["/usr/local/bin/geni-uploader-entrypoint"]'
+          test "$(docker image inspect --format '{{len .RepoDigests}}' "$LOCAL_TAG")" = 0
+          docker history --no-trunc "$LOCAL_TAG"
+          docker run --rm --network none --entrypoint python "$LOCAL_TAG" -c 'import yaml; print("pyyaml ok")'
+          set +e
+          smoke="$(docker run --rm --network none "$LOCAL_TAG" 2>&1)"
+          status=$?
+          set -e
+          test "$status" -ne 0
+          grep -Fq 'error: set GENI_UPLOAD_REPO' <<< "$smoke"
+          {
+            printf '### Verified local image (not a published manifest)\n\n'
+            printf 'Source `%s`, tree `%s`\n\n' "$SOURCE_SHA" "$SOURCE_TREE"
+            docker image inspect --format 'Local image ID: {{.Id}} ({{.Os}}/{{.Architecture}})' "$LOCAL_TAG"
+            printf '\n```\n'
+            cat "$receipt"
+            printf '```\n'
+          } >> "$GITHUB_STEP_SUMMARY"
