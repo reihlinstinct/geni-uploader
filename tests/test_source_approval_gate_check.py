@@ -1,4 +1,4 @@
-"""Pin the hosted approval-only job to a no-effect route."""
+"""Pin the isolated approval flow probe to a no-effect route."""
 import subprocess
 import unittest
 from pathlib import Path
@@ -14,15 +14,18 @@ def load(name):
 
 class ApprovalOnlyCheck(unittest.TestCase):
     def setUp(self):
-        self.workflow = load('protected-source-approval.yml')
-        self.caller = self.workflow['jobs']['gate-check']
-        self.reusable = load('source-approval-gate-check.yml')
+        self.probe = load('source-approval-gate-check.yml')
+        self.job = self.probe['jobs']['verify-gate']
 
-    def test_approval_check_has_its_own_strict_dispatch_envelope(self):
-        inputs = self.workflow['on']['workflow_dispatch']['inputs']
-        self.assertEqual(inputs['mode']['options'], ['plan', 'run', 'gate-check'])
-        conditions = self.caller['if'].removeprefix('${{').removesuffix('}}')
-        self.assertEqual({clause.strip() for clause in conditions.split('&&')}, {
+    def test_probe_has_a_separate_queue_and_strict_dispatch_envelope(self):
+        self.assertEqual(set(self.probe['on']), {'workflow_dispatch'})
+        inputs = self.probe['on']['workflow_dispatch']['inputs']
+        self.assertEqual(set(inputs), {'executor_sha', 'confirm'})
+        for name in inputs:
+            self.assertEqual(inputs[name]['required'], 'true')
+            self.assertEqual(inputs[name]['type'], 'string')
+        conditions = self.job['if'].removeprefix('${{').removesuffix('}}').split('&&')
+        expected = {
             "github.repository == 'reihlinstinct/geni-uploader'",
             "github.event_name == 'workflow_dispatch'",
             "github.ref == 'refs/heads/master'",
@@ -30,45 +33,38 @@ class ApprovalOnlyCheck(unittest.TestCase):
             "github.actor == 'reihlinstinct'",
             "github.triggering_actor == 'reihlinstinct'",
             'github.run_attempt == 1',
-            "inputs.mode == 'gate-check'",
-            '!inputs.isolated_plan',
-            "inputs.config_sha256 == 'NO_PACKAGE'",
-            "inputs.plan_run_id == ''",
+            'vars.SOURCE_APPROVAL_PROBE_READY_SHA == github.sha',
             "inputs.confirm == 'CHECK_GATE_ONLY'",
+        }
+        self.assertEqual(len(conditions), len(expected))
+        self.assertEqual({clause.strip() for clause in conditions}, expected)
+        self.assertEqual(self.probe['concurrency'], {
+            'group': 'source-approval-probe-only', 'cancel-in-progress': 'false',
         })
-        self.assertEqual(set(self.caller), {'if', 'permissions', 'uses'})
-        self.assertEqual(self.caller['permissions'], {})
-        self.assertEqual(self.caller['uses'], './.github/workflows/source-approval-gate-check.yml')
-        self.assertEqual(self.workflow['concurrency'], {
-            'group': 'geni-upload', 'cancel-in-progress': 'false',
-        })
-        for job, mode in [('plan', 'plan'), ('upload', 'run')]:
-            self.assertIn(f"inputs.mode == '{mode}'", self.workflow['jobs'][job]['if'])
-            self.assertNotIn('gate-check', self.workflow['jobs'][job]['if'])
+        for name in ('protected-source-approval.yml', 'geni-upload.yml'):
+            uploader = load(name)
+            self.assertEqual(uploader['concurrency']['group'], 'geni-upload')
+            self.assertNotIn('source-approval-probe', (WORKFLOWS / name).read_text())
+        self.assertEqual(set(load('protected-source-approval.yml')['jobs']), {'plan', 'upload'})
 
-    def test_reusable_job_uses_same_review_gate_without_secrets_or_network(self):
+    def test_probe_is_fixed_and_uses_only_the_dedicated_environment(self):
         live = load('protected-source-executor.yml')['jobs']
         self.assertEqual(len(live), 1)
-        gate = next(iter(live.values()))['environment']
-        self.assertEqual(gate, 'father-create')
-        self.assertEqual(self.reusable['on'], {'workflow_call': ''})
-        self.assertEqual(self.reusable['permissions'], {})
-        self.assertEqual(set(self.reusable), {'name', 'on', 'permissions', 'jobs'})
-        self.assertEqual(set(self.reusable['jobs']), {'verify-gate'})
-        job = self.reusable['jobs']['verify-gate']
-        self.assertEqual(job, {
-            'name': 'Approval check only (no upload)',
-            'environment': gate,
-            'runs-on': 'ubuntu-24.04',
-            'timeout-minutes': '2',
-            'steps': [{
-                'name': 'Confirm the approval allowed this no-effect job',
-                'run': "printf '%s\\n' 'Approval check complete. No package was read "
-                       "and no upload was attempted.'",
-            }],
-        })
+        self.assertEqual(next(iter(live.values()))['environment'], 'father-create')
+        self.assertEqual(self.probe['permissions'], {})
+        self.assertEqual(set(self.probe), {'name', 'run-name', 'on', 'permissions', 'concurrency', 'jobs'})
+        self.assertEqual(set(self.probe['jobs']), {'verify-gate'})
+        self.assertEqual(set(self.job), {'name', 'if', 'environment', 'runs-on', 'timeout-minutes', 'steps'})
+        self.assertEqual(self.job['environment'], 'source-approval-probe')
+        self.assertEqual(self.job['runs-on'], 'ubuntu-24.04')
+        self.assertEqual(self.job['timeout-minutes'], '2')
+        self.assertEqual(self.job['steps'], [{
+            'name': 'Confirm the approval allowed this no-effect job',
+            'run': "printf '%s\\n' 'Approval check complete. No package was read "
+                   "and no upload was attempted.'",
+        }])
         result = subprocess.run(
-            ['/bin/sh', '-eu', '-c', job['steps'][0]['run']],
+            ['/bin/sh', '-eu', '-c', self.job['steps'][0]['run']],
             env={'PATH': '/nonexistent'}, capture_output=True, text=True, check=True, timeout=2,
         )
         self.assertEqual(result.stdout,

@@ -378,11 +378,7 @@ def test_reusable_exact_contract_and_no_other_caller():
     import yaml
     root = Path(__file__).resolve().parents[1]
     caller = yaml.safe_load((root / p.WORKFLOW).read_text()); job = caller['jobs']['upload']
-    assert set(caller['jobs']) == {'upload', 'plan', 'gate-check'}
-    # The new approval-only job must remain separate from both source paths.
-    assert caller['jobs']['gate-check']['uses'] == './.github/workflows/source-approval-gate-check.yml'
-    assert 'secrets' not in caller['jobs']['gate-check']
-    assert 'with' not in caller['jobs']['gate-check']
+    assert set(caller['jobs']) == {'upload', 'plan'}
     assert set(job) == {'if', 'uses', 'with', 'secrets'}
     assert job['uses'] == './.github/workflows/protected-source-executor.yml'
     assert normalize_expression(job['if']) == normalize_expression(

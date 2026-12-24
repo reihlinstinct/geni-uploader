@@ -1,11 +1,25 @@
-name: Protected source approval check (reusable, no Geni access)
+name: Geni approval flow probe (no package)
+run-name: 'approval-flow-probe:${{ inputs.executor_sha }}'
 on:
-  workflow_call:
+  workflow_dispatch:
+    inputs:
+      executor_sha:
+        description: Exact reviewed probe commit matching master
+        required: true
+        type: string
+      confirm:
+        description: Type CHECK_GATE_ONLY
+        required: true
+        type: string
 permissions: {}
+concurrency:
+  group: source-approval-probe-only
+  cancel-in-progress: false
 jobs:
   verify-gate:
-    name: Approval check only (no upload)
-    environment: father-create
+    name: Approval flow probe (no upload)
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && vars.SOURCE_APPROVAL_PROBE_READY_SHA == github.sha && inputs.confirm == 'CHECK_GATE_ONLY' }}
+    environment: source-approval-probe
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
