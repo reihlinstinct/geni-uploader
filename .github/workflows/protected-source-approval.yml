@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Preparation or upload; only upload needs human deployment approval
+        description: PLAN, live RUN, or a no-effect approval check
         required: true
         type: choice
-        options: [plan, run]
+        options: [plan, run, gate-check]
       isolated_plan:
         description: Use the isolated private package and read-only credential slots for PLAN only
         required: false
@@ -18,7 +18,7 @@ on:
         required: true
         type: string
       config_sha256:
-        description: Approved private source package SHA256, no identifying values
+        description: Private package SHA256, or NO_PACKAGE for gate-check
         required: true
         type: string
       plan_run_id:
@@ -26,7 +26,7 @@ on:
         required: false
         type: string
       confirm:
-        description: PLAN_SOURCES for plan, UPLOAD_SOURCES for upload
+        description: PLAN_SOURCES, UPLOAD_SOURCES, or CHECK_GATE_ONLY
         required: true
         type: string
 permissions:
@@ -36,6 +36,10 @@ concurrency:
   group: geni-upload
   cancel-in-progress: false
 jobs:
+  gate-check:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.mode == 'gate-check' && !inputs.isolated_plan && inputs.config_sha256 == 'NO_PACKAGE' && inputs.plan_run_id == '' && inputs.confirm == 'CHECK_GATE_ONLY' }}
+    permissions: {}
+    uses: ./.github/workflows/source-approval-gate-check.yml
   upload:
     if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.mode == 'run' && !inputs.isolated_plan && inputs.confirm == 'UPLOAD_SOURCES' && inputs.plan_run_id != '' }}
     uses: ./.github/workflows/protected-source-executor.yml

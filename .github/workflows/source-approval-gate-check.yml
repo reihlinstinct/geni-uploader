@@ -1,0 +1,13 @@
+name: Protected source approval check (reusable, no Geni access)
+on:
+  workflow_call:
+permissions: {}
+jobs:
+  verify-gate:
+    name: Approval check only (no upload)
+    environment: father-create
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Confirm the approval allowed this no-effect job
+        run: printf '%s\n' 'Approval check complete. No package was read and no upload was attempted.'

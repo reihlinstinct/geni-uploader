@@ -12,6 +12,30 @@ ID and fixed confirmation. All source identifiers remain in a separate
 private environment secret. The existing pinned container is reused; no new
 Geni client or token leaves GitHub.
 
+## Checking the GitHub queue and approval without an upload
+
+Use this same workflow's `gate-check` mode from the repository's authorized
+owner account. Pin `executor_sha` to the reviewed current `master` commit, set
+`config_sha256` to `NO_PACKAGE` and `confirm` to `CHECK_GATE_ONLY`, leave
+`plan_run_id` empty, and leave `isolated_plan` off. Do not set or change any
+private package pointer. The run name includes `gate-check` and `NO_PACKAGE`.
+
+Look for the new first-attempt run for that owner and commit, with the
+`Approval check only (no upload)` job waiting on the existing `father-create`
+deployment review. The job has no package, checkout, Geni credentials,
+container, or network command. If allowed to finish it prints one fixed line.
+A waiting run proves enqueue and review, not Geni access, package custody, or
+upload success. Cancel an unneeded probe after recording the waiting state so
+it does not hold the shared uploader queue.
+
+An HTTP 403 at GitHub dispatch does not mean Geni refused an upload. Record the
+HTTP status, provider request ID if available, and a safe description of the
+provider error. Check for a run before retrying after any ambiguous result.
+Use the normal owner dispatch form or verified repository Actions-write
+authority; do not change reviewers, branch rules, presets, or credentials to
+make a diagnostic pass. A real package still needs its own bound PLAN and
+its own first-attempt upload approval.
+
 ## Immutable package
 
 Private JSON fields: schema, private_repo_url, private_ref, private_expect_sha,
