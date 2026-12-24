@@ -12,6 +12,43 @@ ID and fixed confirmation. All source identifiers remain in a separate
 private environment secret. The existing pinned container is reused; no new
 Geni client or token leaves GitHub.
 
+## Checking GitHub's native approval flow without an upload
+
+Use the separate `Geni approval flow probe (no package)` workflow. Its
+`source-approval-probe-only` concurrency group is independent of the
+`geni-upload` group used by the production PLAN and RUN workflows. It does
+not take a package identifier, PLAN run ID, or any credential-related input.
+
+Before enabling this probe, the repository administrator must provision and
+read back the dedicated `source-approval-probe` environment: only `master`,
+normal human review by `reihl`, self-review prevented, admin bypass disabled,
+and no environment secrets or variables. Do not change `father-create` or
+any production settings. GitHub can otherwise create an unprotected missing
+environment automatically. Keep the repository variable
+`SOURCE_APPROVAL_PROBE_READY_SHA` unset until that readback is complete, then
+set it to the exact reviewed current `master` SHA for this test. If the value
+is absent or mismatched the deployment job is skipped. Check the dedicated
+environment again immediately before dispatch, and clear the variable after
+the test. This variable is an operator attestation, not an API policy check.
+
+From the authorized repository owner account, dispatch a first-attempt run
+on `master` with that same SHA as `executor_sha` and `CHECK_GATE_ONLY` as
+`confirm`. Look for the `Approval flow probe (no upload)` job waiting for
+human review in the dedicated environment. If approved, the job prints one
+fixed line; it has no secret reference, package, checkout, container, or
+network command. Stop and investigate if it is skipped or starts without
+waiting. A waiting run proves that a native approval can be queued on this
+isolated probe. It does not prove `father-create` itself, package custody,
+Geni access, or upload success.
+
+An HTTP 403 at GitHub dispatch does not mean Geni refused an upload. Record the
+HTTP status, provider request ID if available, and a safe description of the
+provider error. Check for a run before retrying after any ambiguous result.
+Use the normal owner dispatch form or verified repository Actions-write
+authority; do not change reviewers, branch rules, presets, or credentials to
+make a diagnostic pass. A real package still needs its own bound PLAN and
+its own first-attempt upload approval.
+
 ## Immutable package
 
 Private JSON fields: schema, private_repo_url, private_ref, private_expect_sha,
