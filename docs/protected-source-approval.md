@@ -334,6 +334,15 @@ input, not by the package. The runner accepts only `true` and `false`; `false`
 is the default. It rejects a separate slot without the strict package and the
 scoped HTTPS read credential.
 
+The separate RUN secret names (`SEPARATE_SOURCE_RUN_PACKAGE_JSON`,
+`SEPARATE_SOURCE_RUN_TREE_PAT`) are deliberately not passed through the reusable
+workflow by this change: the `workflow_call` secrets block declares only
+`PROTECTED_SOURCE_PACKAGE_JSON_V2` and `FAMILY_TREE_PAT`, and the caller passes
+neither separate RUN name. With `separate_package` set, the RUN slot therefore
+resolves empty and the run stops before any Geni request. That is a deliberate
+fail-closed hold, not an oversight in the selection logic; wiring the two names
+through the `workflow_call` block and the caller is a separate activation step.
+
 PLAN reads the approved package and the scoped HTTPS read credential from the
 separate PLAN bindings. RUN reads its separate package and credential only in
 `father-create`; the caller does not pass separate RUN secrets. Provision only
