@@ -319,6 +319,41 @@ workflow inputs, code or logs. No isolated selector is accepted by RUN, and the
 existing RUN package mapping and protected approval environment are unchanged.
 A successful isolated PLAN does not stage or authorize any RUN.
 
+### Separate strict package slot
+
+The default route and isolated PLAN-only route retain their bindings before
+strict activation. Setting a strict image pin stops legacy schema-1 execution
+through this workflow, even if the configured pin is unusable. The
+optional `separate_package` input is mutually exclusive with `isolated_plan` and
+requires the strict schema and an independently qualified strict image pin. An
+unset pin stops both PLAN and RUN. Neither the package nor the dispatch input
+can supply the image reference or choose the legacy image for this slot.
+
+`SOURCE_SEPARATE_PACKAGE` is set by the reviewed workflow from that Boolean
+input, not by the package. The runner accepts only `true` and `false`; `false`
+is the default. It rejects a separate slot without the strict package and the
+scoped HTTPS read credential.
+
+The separate RUN secret names (`SEPARATE_SOURCE_RUN_PACKAGE_JSON`,
+`SEPARATE_SOURCE_RUN_TREE_PAT`) are deliberately not passed through the reusable
+workflow by this change: the `workflow_call` secrets block declares only the
+four legacy secrets `PRIMARY_SOURCE_TOKEN`, `PRIMARY_SOURCE_BUNDLE`,
+`PROTECTED_SOURCE_PACKAGE_JSON_V2` and `FAMILY_TREE_PAT`, and the caller passes
+neither separate RUN name. With `separate_package` set, the RUN slot therefore
+resolves empty and the run stops before any Geni request. That is a deliberate
+fail-closed hold, not an oversight in the selection logic; wiring the two names
+through the `workflow_call` block and the caller is a separate activation step.
+
+PLAN reads the approved package and the scoped HTTPS read credential from the
+separate PLAN bindings. RUN reads its separate package and credential only in
+`father-create`; the caller does not pass separate RUN secrets. Provision only
+under existing authorization, with the same canonical package in both slots
+and no repository-scope copies of the RUN names. Do not dispatch against an
+empty, mismatched, or ambiguous binding. The slot marker, exact digest and
+executor are included in the run name, so a legacy/isolated PLAN result cannot
+be substituted for a separate PLAN. The existing mandatory deployment review,
+expiry, one-use gate, fixed confirmations and encrypted outputs still apply.
+
 ## One-target identity receipt (GET only)
 
 The separate `one-target-identity-read.yml` workflow can discover the served
