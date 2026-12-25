@@ -26,6 +26,9 @@ COPY src/geni_uploader/client/__init__.py /opt/pkg/geni_uploader/client/__init__
 COPY src/geni_uploader/client/cli_spec.py /opt/pkg/geni_uploader/client/cli_spec.py
 COPY src/geni_uploader/client/upload.py /opt/pkg/geni_uploader/client/upload.py
 COPY src/geni_uploader/client/source_details.py /opt/pkg/geni_uploader/client/source_details.py
+COPY src/geni_uploader/client/source_admission.py /opt/pkg/geni_uploader/client/source_admission.py
+COPY src/geni_uploader/core/__init__.py /opt/pkg/geni_uploader/core/__init__.py
+COPY src/geni_uploader/core/source_preflight.py /opt/pkg/geni_uploader/core/source_preflight.py
 COPY entrypoint.sh /usr/local/bin/geni-uploader-entrypoint
 RUN chmod 755 /usr/local/bin/geni-uploader-entrypoint
 ENTRYPOINT ["/usr/local/bin/geni-uploader-entrypoint"]

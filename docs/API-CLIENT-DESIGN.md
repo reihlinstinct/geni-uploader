@@ -240,3 +240,15 @@ independent review before merge.
    slice 5 against the contract in 2.1.
 3. **Moving CLI internals onto `geni_offline`:** needs the private-copy owner,
    because `src/geni_uploader/client/upload.py` is byte-synced. Until then: parity tests only.
+
+## Protected source preflight (`--protected-source`)
+
+Only the protected source runner passes `--protected-source` to `plan` and
+`run`. It must come with `GENI_SOURCE_PREFLIGHT_PATH` (the fixed mounted
+trusted-evidence file), `GENI_SOURCE_DATA_SHA` (the exact package commit) and
+`GENI_SOURCE_IMAGE_DIGEST` (the exact image digest). A flag without the mount,
+or a mount without the flag, refuses to run. Both commands then make the same
+GET-only checks of account, target profiles (including confirmed deceased
+status), complete document listings and package hashes. They stop on anything
+uncertain, before any journal write or POST. The `strict_source_preflight` GET
+kind never retries, not even on a server error.

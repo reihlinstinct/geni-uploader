@@ -163,7 +163,7 @@ def load_descriptor(path: Path) -> dict:
 
 def _git_blob(root: Path, rev: str, path: str) -> bytes | None:
     proc = subprocess.run(
-        ["git", "-C", str(root), "show", f"{rev}:{path}"],
+        ["git", "--no-replace-objects", "-C", str(root), "show", f"{rev}:{path}"],
         capture_output=True,
         check=False,
     )
@@ -172,7 +172,7 @@ def _git_blob(root: Path, rev: str, path: str) -> bytes | None:
 
 def _commit_available(root: Path, rev: str) -> bool:
     proc = subprocess.run(
-        ["git", "-C", str(root), "cat-file", "-e", f"{rev}^{{commit}}"],
+        ["git", "--no-replace-objects", "-C", str(root), "cat-file", "-e", f"{rev}^{{commit}}"],
         capture_output=True,
         check=False,
     )
@@ -186,6 +186,7 @@ def check(
     *,
     check_pin: bool = True,
     allow_stale_image: bool = False,
+    frozen_context_revision: str | None = None,
 ) -> list[str]:
     """Raise ProvenanceError on the first mismatch; return value-free notes on success.
 
@@ -199,7 +200,23 @@ def check(
     emits are what prove the new bytes.
     """
     desc = load_descriptor(descriptor_path)
-    copies, entrypoint = dockerfile_layout((root / "Dockerfile").read_text(encoding="utf-8"))
+    if frozen_context_revision is not None:
+        if not check_pin or allow_missing_revision:
+            raise ProvenanceError("a frozen context requires complete revision and pin checks")
+        if (not REVISION_RE.fullmatch(frozen_context_revision)
+                or frozen_context_revision != desc["engine_revision"]
+                or not _commit_available(root, frozen_context_revision)):
+            raise ProvenanceError("descriptor does not match an available fixed legacy revision")
+
+    def context_bytes(path: str) -> bytes:
+        if frozen_context_revision is not None:
+            blob = _git_blob(root, frozen_context_revision, path)
+            if blob is None:
+                raise ProvenanceError(f"{path} is missing from the fixed legacy revision")
+            return blob
+        return (root / path).read_bytes()
+
+    copies, entrypoint = dockerfile_layout(context_bytes("Dockerfile").decode("utf-8"))
     workflow = (root / WORKFLOW).read_text(encoding="utf-8")
 
     notes = []
@@ -222,7 +239,7 @@ def check(
 
     for dest, src in sorted(copies.items()):
         try:
-            actual = sha256_bytes((root / src).read_bytes())
+            actual = sha256_bytes(context_bytes(src))
         except OSError:
             raise ProvenanceError(f"COPY source {src} is missing") from None
         if actual != desc["files"][dest]:
