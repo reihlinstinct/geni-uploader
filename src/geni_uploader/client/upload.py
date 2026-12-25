@@ -33,12 +33,14 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 
-from geni_uploader.client import cli_spec
+from geni_uploader.client import cli_spec, source_admission
+from geni_uploader.core import source_preflight
 from geni_uploader.presentation import (
     plan_report,
     visual_plan,
@@ -62,6 +64,7 @@ ALLOWLIST = {
     ("GET", "user"),  # whoami diagnostic: token-context probe (geni-uploader#11)
     ("GET", "user_managed_profiles"),  # contrast diagnostic: served-id probe (geni-uploader#11)
     ("GET", "profile"), ("GET", "profile_documents"), ("GET", "profile_photos"),
+    ("GET", "strict_source_preflight"),
     ("POST", "document_add"), ("POST", "photo_add"),
     ("POST", "document_tag"), ("POST", "photo_tag"),
 }
@@ -280,7 +283,7 @@ def execute(method, kind, url, token=None, data=None):
     if data is not None:
         body = urllib.parse.urlencode(data).encode()
         req.add_header("Content-Type", "application/x-www-form-urlencoded")
-    attempts = 3 if method == "GET" else 1
+    attempts = 3 if method == "GET" and kind != "strict_source_preflight" else 1
     for attempt in range(attempts):
         _pace()
         try:
@@ -795,6 +798,61 @@ def cmd_contrast(args):
     return 0
 
 
+def strict_name_match(profile, name):
+    def normalize(value):
+        return ' '.join(unicodedata.normalize('NFC', value).casefold().split())
+    def joined(middle, last):
+        return ' '.join(profile[key] for key in ('first_name', middle, last)
+                        if key and type(profile.get(key)) is str)
+    allowed = [profile.get('name'), profile.get('display_name'),
+               joined('middle_name', 'last_name'), joined(None, 'last_name'),
+               joined('middle_name', 'maiden_name'), joined(None, 'maiden_name')]
+    return any(type(value) is str and normalize(value) == normalize(name) for value in allowed)
+
+
+def strict_source_read(token, route):
+    if not re.fullmatch(
+        r"/api/(?:profile\?fields=id|profile-g[1-9][0-9]{0,29}\?fields="
+        r"id,guid,display_name,name,first_name,middle_name,last_name,maiden_name,is_alive|"
+        r"(?:profile-[1-9][0-9]{0,29}/documents|user/uploaded-documents)"
+        r"\?page=(?:[1-9]|1[0-5])&per_page=50|"
+        r"document-[1-9][0-9]{0,29}\?fields=id,source_url,tags)", route
+    ):
+        raise ApiError("protected source preflight route refused")
+    return execute("GET", "strict_source_preflight", API_BASE + route[4:], token)
+
+
+def read_strict_config(path):
+    with open(path, encoding="utf-8") as file:
+        return json.load(file, object_pairs_hook=_unique_json_pairs)
+
+
+def strict_mode(args):
+    required = bool(getattr(args, 'protected_source', False))
+    path = os.environ.get('GENI_SOURCE_PREFLIGHT_PATH')
+    if required != bool(path) or (required and path != '/run/source-preflight.json'):
+        raise ApiError('protected source arguments and evidence mount disagree')
+    return required
+
+
+def strict_source_admission(args, manifest, status, state, token):
+    path = os.environ.get("GENI_SOURCE_PREFLIGHT_PATH")
+    if not path:
+        return None
+    if path != "/run/source-preflight.json" or not token:
+        raise ApiError("protected source preflight input or account unavailable")
+    try:
+        config = read_strict_config(path)
+        return source_admission.upload_candidates(
+            config=config, manifest_path=args.manifest, manifest=manifest, status=status,
+            state=state, checkout_sha=os.environ.get("GENI_SOURCE_DATA_SHA"),
+            image_digest=os.environ.get("GENI_SOURCE_IMAGE_DIGEST"),
+            read=lambda route: strict_source_read(token, route), name_matches=strict_name_match)
+    except (source_preflight.SourceBlocked, OSError, ValueError) as exc:
+        reason = str(exc) if isinstance(exc, source_preflight.SourceBlocked) else "input-invalid"
+        raise ApiError("protected source preflight blocked: " + reason) from None
+
+
 def cmd_plan(args):
     summary = plan_report.report("plan")
     visual = visual_plan.new()
@@ -819,6 +877,20 @@ def _cmd_plan(args, summary, visual):
             or not isinstance(state.get("pending", {}), dict)):
         raise ApiError("state file has invalid structure; manual review required")
     token = get_token(args)
+    if strict_mode(args):
+        try:
+            guarded = strict_source_admission(args, m, status, state, token)
+            if guarded is None:
+                raise ApiError("protected source preflight did not run")
+        except ApiError:
+            summary["checks"]["preconditions"] = "fail"
+            raise
+        summary["checks"]["identity"] = "pass"
+        summary["checks"]["listing"] = "pass"
+        summary["complete"] = True
+        print("Protected source preflight passed. No writes performed.")
+        print("Protected source receipt SHA-256:", guarded[1]["binding_sha256"])
+        return 0
     # No verdict up front: VERIFIED is decided only AFTER every profile GET
     # actually succeeded (a 401 must never print under a VERIFIED header).
     print("PLAN:")
@@ -1030,7 +1102,7 @@ def _prepare_intent_override(args, manifest, status, state):
 
 def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
                    token, key, state, state_path, status, manifest_path,
-                   log, sync_repo, targets_by_pid, intent_override=None):
+                   log, sync_repo, targets_by_pid, intent_override=None, *, strict_nodes=None):
     """Write-ahead journal with no automatic replay.
 
     Acknowledged operations resume through GET only. Only tags with no intent
@@ -1044,6 +1116,10 @@ def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
         {"payload": data, "primary": pid, "extras": extras},
         sort_keys=True).encode()).hexdigest()
     rec = status["items"].get(key)
+    if strict_nodes is not None and (rec is not None or not sync_repo or intent_override is not None
+                                     or strict_nodes.get(pid) != node_id
+                                     or any(target not in strict_nodes for target in extras)):
+        raise ApiError("protected source write lost its new-document precondition")
     if rec and _journal_is_v1(rec):
         if (rec.get("binding") != binding
                 or profile_node_number(rec.get("primary_node")) != node_id):
@@ -1137,8 +1213,16 @@ def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
             rec["status"] = "uncertain"
             checkpoint()
             raise
-        oid = str(res.get("id") or "").removeprefix(base + "-")
-        if not oid.isdigit():
+        raw_id = res.get("id") if isinstance(res, dict) else None
+        oid = str(raw_id or "").removeprefix(base + "-")
+        valid = oid.isascii() and oid.isdigit()
+        if strict_nodes is not None:
+            valid = valid and isinstance(raw_id, str) and bool(
+                source_preflight.matches(source_preflight.DOCUMENT, "document-" + oid))
+        if not valid:
+            if strict_nodes is not None:
+                rec["status"] = "uncertain"
+                checkpoint()
             raise UncertainWrite("source add returned no valid object ID; intent preserved")
         rec["object_id"] = oid
         if rec.get("intent_override"):
@@ -1150,7 +1234,9 @@ def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
         raise ApiError("invalid journal object ID; manual review required")
     try:
         for target in [pid] + extras:
-            if target == pid:
+            if strict_nodes is not None:
+                served = strict_nodes[target]
+            elif target == pid:
                 served = node_id
             else:
                 xt = targets_by_pid.get(target)
@@ -1170,7 +1256,11 @@ def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
                         f"{API_BASE}/{base}-{oid}/tag/profile-{served}", token, {})
                 tag["phase"] = "acknowledged"
                 checkpoint()
-            if not verify_linkage(token, served, kind, ("object-id", base, str(oid)), log):
+            if strict_nodes is not None:
+                verified = strict_document_readback(token, served, str(oid), item.get('source_url'))
+            else:
+                verified = verify_linkage(token, served, kind, ("object-id", base, str(oid)), log)
+            if not verified:
                 raise VerificationError("source tag not visible; durable pending journal retained; "
                                         "next run verifies only, never recreates or repeats this tag")
             tag["phase"] = "verified"
@@ -1305,10 +1395,76 @@ def process_target(t, token, state, state_path, status, manifest_path,
     return False
 
 
+def strict_advance_verified(item, pid, key, nodes, state, args, status, log):
+    """Verify-only: finish a journal whose object and tags the preflight just proved.
+
+    No POST. The preflight already compared the document detail and the target
+    listings, so only the local journal and uploaded markers advance.
+    """
+    rec = status["items"].get(key) or state.get("pending", {}).get(key)
+    oid = str(rec.get("object_id") or "") if isinstance(rec, dict) else ""
+    if not (oid.isascii() and oid.isdigit()) or rec.get("create_intent") is not True:
+        raise ApiError("verified resume has no journaled object; manual review required")
+    extras = [str(x) for x in item.get("also_tag") or []]
+    # Same binding durable_upload computes: a re-pinned description, date, label,
+    # text, file or target set must never inherit an older journal's proof.
+    binding = hashlib.sha256(json.dumps(
+        {"payload": upload_payload(item, "documents"), "primary": pid, "extras": extras},
+        sort_keys=True).encode()).hexdigest()
+    if (not _journal_is_v1(rec) or rec.get("binding") != binding
+            or profile_node_number(rec.get("primary_node")) != nodes[pid]):
+        raise ApiError("journal binding changed; manual review required")
+    if rec.get("status") == "uploaded" and key in state.get("uploaded", []):
+        return
+    for target in [pid, *extras]:
+        rec.setdefault("tags", {})[target] = {"node": nodes[target], "phase": "verified"}
+    rec.pop("blocked", None)
+    rec.pop("reason", None)
+    rec.pop("reconcile_readback", None)
+    rec["also_tagged"] = extras
+    rec["also_tag_pending"] = []
+    rec["status"] = "uploaded"
+    rec["verified_by"] = "get-readback"
+    status["items"][key] = rec
+    # Mirror durable_upload's checkpoint before the push. If the push is
+    # unconfirmed, both local journals retain the same proof, but the item
+    # stays pending until a fresh verified run completes the checkpoint.
+    state.setdefault("pending", {})[key] = dict(rec)
+    save_state(args.state, state)
+    save_status(args.manifest, status)
+    if repo_sync(args.manifest, log) is not True:
+        raise ApiError("durable journal push failed; STOP before further mutations")
+    if key not in state["uploaded"]:
+        state["uploaded"].append(key)
+    state.setdefault("objects", {})[key] = {"id": oid, "verified": True}
+    state.get("pending", {}).pop(key, None)
+    save_state(args.state, state)
+    log.log("  resumed journal advanced from strict GET proof; no POST")
+
+
+def strict_document_readback(token, served, oid, source_url):
+    node = 'profile-' + served
+    object_id = 'document-' + oid
+    def read(route):
+        return strict_source_read(token, route)
+    try:
+        obj = source_preflight.one_profile(read(f'/api/{object_id}?fields=id,source_url,tags'))
+        tags = obj.get('tags')
+        return (obj.get('id') == object_id and (not source_url or obj.get('source_url') == source_url)
+                and type(tags) is list and all(type(tag) is str for tag in tags)
+                and len(set(tags)) == len(tags)
+                and any(tag in (node, 'https://www.geni.com/api/' + node) for tag in tags)
+                and object_id in source_preflight.visible_rows(
+                    source_preflight.collect_document_listing(read, f'/api/{node}/documents')))
+    except source_preflight.SourceBlocked:
+        return False
+
+
 def cmd_run(args):
     if args.confirm != "YES":
         print("refused: pass --confirm YES after reviewing the plan", file=sys.stderr)
         return 2
+    strict = strict_mode(args)
     token = get_token(args)
     if not token:
         print("refused: no token (GENI_ACCESS_TOKEN or --token-file)", file=sys.stderr)
@@ -1326,6 +1482,7 @@ def cmd_run(args):
     try:
         fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
+        lock_fd.close()
         print(f"refused: another run holds {lock_path} (concurrent runs are "
               "not safe)", file=sys.stderr)
         return 6
@@ -1338,7 +1495,21 @@ def cmd_run(args):
         m = load_manifest(args.manifest)
         state = load_state(args.state)
         override_supplied = bool(getattr(args, "resolve_intent_override", ""))
-        status = load_status(args.manifest, strict=override_supplied)
+        status = load_status(args.manifest, strict=override_supplied or strict)
+        if strict and (override_supplied or args.no_repo_sync or args.smoke):
+            log.log("protected source RUN requires durable Git sync and no override or smoke mode")
+            return 1
+        if strict:
+            try:
+                guarded = strict_source_admission(args, m, status, state, token)
+                if guarded is None:
+                    raise ApiError("protected source preflight did not run")
+                m, receipt, strict_nodes, resume = guarded
+                log.log("protected source preflight passed; receipt sha256 "
+                        + receipt["binding_sha256"])
+            except ApiError as error:
+                log.log(f"error: {error}")
+                return 1
         intent_override = (_prepare_intent_override(args, m, status, state)
                            if override_supplied else None)
         if intent_override:
@@ -1347,7 +1518,7 @@ def cmd_run(args):
                     != intent_override["approval"]["expected_account"]):
                 raise ApiError("resolve-intent-override refused: account did not match")
         sync_failed = []
-        if not args.no_repo_sync:
+        if not args.no_repo_sync and not strict:
             missing = [k for k in state["uploaded"] if k not in status["items"]]
             if missing:
                 log.log(f"repo sync: {len(missing)} item(s) verified in an earlier "
@@ -1365,8 +1536,25 @@ def cmd_run(args):
                 save_status(args.manifest, status)
                 if repo_sync(args.manifest, log) is False:
                     sync_failed.extend(missing)
-        for t in m["targets"]:
+        if strict:
             try:
+                for guid, item, key in resume:
+                    strict_advance_verified(item, guid, key, strict_nodes, state, args, status, log)
+            except ApiError as error:
+                log.log(f"error: {error}")
+                return 1
+        for t in m["targets"]:
+            if strict and not t.get("documents"):
+                continue
+            try:
+                if strict:
+                    pid = str(t['profile_id'])
+                    for item in t['documents']:
+                        durable_upload(item, 'documents', 'document', 'document_add', 'document_tag',
+                                       pid, strict_nodes[pid], token,
+                                       f"{pid}:documents:{item['title']}", state, args.state,
+                                       status, args.manifest, log, True, {}, strict_nodes=strict_nodes)
+                    continue
                 if process_target(t, token, state, args.state, status,
                                   args.manifest, log, smoke=args.smoke,
                                   sync_repo=not args.no_repo_sync,
@@ -1400,6 +1588,7 @@ def cmd_run(args):
         return 0
     finally:
         log.close()
+        lock_fd.close()
 
 
 def cmd_auth_url(args):
@@ -1675,6 +1864,8 @@ def main():
     sub.choices["run"].add_argument(
         "--confirm", default="", help=cli_spec.upload_opt("run", "--confirm").help)
     for name in ("plan", "run"):
+        sub.choices[name].add_argument('--protected-source', action='store_true',
+                                      help=argparse.SUPPRESS)
         sub.choices[name].add_argument(
             "--log", default=None, help=cli_spec.upload_opt(name, "--log").help)
     for name in ("plan", "run"):

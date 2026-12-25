@@ -13,10 +13,12 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 
+import image_lane_preflight as lane
 import image_provenance as ip
 
 pytestmark = pytest.mark.skipif(not shutil.which("git"), reason="needs git")
@@ -324,10 +326,19 @@ def test_real_dockerfile_and_workflow_routing_are_consistent():
 
 
 def test_shipped_release_descriptor_matches_pinned_image_and_baked_sources():
-    """Strict offline provenance for the qualified immutable release (#872)."""
-    notes = ip.check(ROOT, ROOT / "docs/image-release.json")
-    assert notes
-    assert not any("NOT verified" in note for note in notes)
+    """Full provenance for the legacy release, not the unpublished root build."""
+    notes = lane.check_legacy(ROOT)
+    assert notes == ["engine_revision verified against local git objects"]
+
+
+def test_legacy_provenance_ci_uses_full_history():
+    """The required legacy revision must reach every job that runs this suite."""
+    workflow = yaml.load((ROOT / ".github/workflows/ci.yml").read_text(), Loader=yaml.BaseLoader)
+    for name in ("test", "coverage", "docker", "py315"):
+        steps = workflow["jobs"][name]["steps"]
+        checkout, = [step for step in steps if step.get("uses", "").startswith("actions/checkout@")]
+        assert checkout["with"]["fetch-depth"] == "0", name
+    assert "COPY . ." in (ROOT / "Dockerfile.test").read_text().splitlines()
 
 
 def test_protected_executor_uses_same_qualified_image():
@@ -335,3 +346,82 @@ def test_protected_executor_uses_same_qualified_image():
 
     descriptor = ip.load_descriptor(ROOT / "docs/image-release.json")
     assert protected.IMAGE == descriptor["image"]
+
+
+@pytest.fixture
+def frozen_lane(repo, monkeypatch):
+    root, revision = repo
+    monkeypatch.setattr(lane, 'LEGACY_ENGINE_REVISION', revision)
+    release = root / lane.LEGACY_DESCRIPTOR
+    release.parent.mkdir(parents=True)
+    descriptor_for(root, revision).rename(release)
+    runner = root / lane.LEGACY_RUNNER
+    runner.parent.mkdir(parents=True)
+    runner.write_text(f'IMAGE = {DIGEST!r}\n')
+    return root, revision, release, runner
+
+
+def test_frozen_legacy_context_does_not_skip_live_legacy_routes_or_bytes(frozen_lane):
+    root, _, release, _ = frozen_lane
+    (root / 'engine.py').write_text("VERSION = 'zz-strict-engine'\n")
+    (root / 'extra.py').write_text('print(17)\n')
+    (root / 'Dockerfile').write_text(DOCKERFILE.replace('CMD', 'COPY extra.py /opt/extra.py\nCMD'))
+    fails(root, release, 'not described')
+    assert lane.check_legacy(root) == ['engine_revision verified against local git objects']
+
+
+@pytest.mark.parametrize('change', ['workflow_pin', 'workflow_route', 'executor_pin',
+                                    'release_bytes', 'release_revision', 'relaxed_flags'])
+def test_frozen_legacy_refuses_each_drift(frozen_lane, change):
+    root, revision, release, runner = frozen_lane
+    workflow = root / ip.WORKFLOW
+    data = json.loads(release.read_text())
+    if change == 'workflow_pin':
+        workflow.write_text(WORKFLOW.replace(DIGEST, OTHER))
+    elif change == 'workflow_route':
+        workflow.write_text(WORKFLOW.replace('"$IMAGE" plan', f'{OTHER} plan'))
+    elif change == 'executor_pin':
+        runner.write_text(f'IMAGE = {OTHER!r}\n')
+    elif change == 'release_bytes':
+        data['files']['/opt/engine.py'] = '8' * 64
+    elif change == 'release_revision':
+        data['engine_revision'] = '7' * 40
+    else:
+        for kw in [{'allow_missing_revision': True}, {'check_pin': False}]:
+            with pytest.raises(ip.ProvenanceError, match='requires complete'):
+                ip.check(root, release, frozen_context_revision=revision, **kw)
+        return
+    release.write_text(json.dumps(data))
+    with pytest.raises(ip.ProvenanceError):
+        lane.check_legacy(root)
+
+
+@pytest.mark.parametrize('change', [None, 'missing', 'extra', 'duplicate', 'wrong_hash',
+                                    'wrong_tree', 'unknown_commit'])
+def test_strict_candidate_no_push_receipt_checks_exact_ref(repo, change):
+    root, revision = repo
+    tree = git(root, 'rev-parse', 'HEAD^{tree}')
+    files = json.loads(descriptor_for(root, revision).read_text())['files']
+    receipt = [f'{digest}  {dest}' for dest, digest in sorted(files.items())]
+    if change == 'missing':
+        receipt.pop()
+    elif change == 'extra':
+        receipt.append(f'{"8" * 64}  /opt/extra.py')
+    elif change == 'duplicate':
+        receipt.append(receipt[0])
+    elif change == 'wrong_hash':
+        receipt[0] = '9' * 64 + receipt[0][64:]
+    elif change == 'wrong_tree':
+        tree = '6' * 40
+    elif change == 'unknown_commit':
+        revision = '6' * 40
+    text = '\n'.join(receipt) + '\n'
+    if change:
+        with pytest.raises(ip.ProvenanceError):
+            lane.check_strict_candidate(root, revision, tree, text)
+    else:
+        (root / 'engine.py').write_text('working copy is irrelevant to exact Git receipt')
+        result = lane.check_strict_candidate(root, revision, tree, text)
+        assert result['matched_destinations'] == len(files)
+        assert result['status'] == 'strict_candidate_no_push_inventory_only'
+        assert 'image' not in result and 'engine_revision' not in result

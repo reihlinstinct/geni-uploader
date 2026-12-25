@@ -79,9 +79,13 @@ the pin. `tests/test_image_descriptor.py` covers each refusal and the workflow s
 
 The committed descriptor is `docs/image-release.json`. The `IMAGE` pin lives in
 `.github/workflows/geni-upload.yml` and the fixed protected executor, both checked
-for equality; the real-repository regression in
-`tests/test_image_provenance.py` now runs the strict check, including revision
-availability. CI must fetch enough git history to resolve the descriptor revision.
+for equality. The real-repository release test checks the exact qualified legacy
+build context, independently fixed to `8447ae01fa634b194e4f0fee5f1bb15c444867db`,
+against the committed descriptor and the current legacy workflow. It checks all
+legacy COPY bytes, the entrypoint, the pin and workflow routing. The separate
+runtime test still imports the protected executor and checks its actual IMAGE.
+CI must fetch the full Git history for this check, including inside the test
+container. Missing history is a failure, not an exception.
 
 [Publish run 45400095411](https://github.com/reihlinstinct/geni-uploader/actions/runs/45400095411)
 built reviewed engine `5dab7d2ffec431f5b1ac01f5436a8996b5c1782e`, verified all
@@ -93,9 +97,25 @@ contain the reviewed no-redirect transport from #866. No Geni token was used. Th
 digit substring; its single line-anchored scanner baseline entry is a verified
 cryptographic-hash false positive, not personal data.
 
-Changing baked sources requires a new qualified image and exact descriptor before
-strict provenance passes. This pin does not approve a live upload, repair a
+Changing the baked sources of a shipped image requires a separately qualified
+image and matching descriptor. This pin does not approve a live upload, repair a
 custody-only OAuth bundle, or bypass protected deployment review.
+
+## Offline lane preflight
+
+```sh
+python tools/image_lane_preflight.py --root . legacy
+python tools/image_lane_preflight.py --root . strict-candidate --revision SOURCE_COMMIT --tree SOURCE_TREE --baked-hashes BAKED_SHA256_FILE
+```
+
+`legacy` checks the frozen legacy Git inputs and both current legacy pin references.
+It does not check that the working root is safe for the legacy publisher; the normal
+`python tools/image_provenance.py docs/image-release.json` still checks that working
+root. `strict-candidate` compares a separately authenticated no-push receipt against
+the named exact commit/tree and all of its baked source blobs. It produces inventory
+evidence only. It does not authenticate the receipt, inspect a registry, produce a
+release descriptor or qualify a strict runtime pin. The existing CI candidate
+Docker build and baked-byte comparison still run without publishing.
 
 ## Limits
 - Verifying the digest itself, meaning that the registry serves those bytes under that
