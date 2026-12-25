@@ -336,7 +336,8 @@ scoped HTTPS read credential.
 
 The separate RUN secret names (`SEPARATE_SOURCE_RUN_PACKAGE_JSON`,
 `SEPARATE_SOURCE_RUN_TREE_PAT`) are deliberately not passed through the reusable
-workflow by this change: the `workflow_call` secrets block declares only
+workflow by this change: the `workflow_call` secrets block declares only the
+four legacy secrets `PRIMARY_SOURCE_TOKEN`, `PRIMARY_SOURCE_BUNDLE`,
 `PROTECTED_SOURCE_PACKAGE_JSON_V2` and `FAMILY_TREE_PAT`, and the caller passes
 neither separate RUN name. With `separate_package` set, the RUN slot therefore
 resolves empty and the run stops before any Geni request. That is a deliberate
