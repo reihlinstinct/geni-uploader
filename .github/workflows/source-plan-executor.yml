@@ -2,6 +2,7 @@ name: Geni source preparation (reusable, read-only)
 on:
   workflow_call:
     inputs:
+      separate_package: {required: false, default: false, type: boolean}
       executor_sha: {required: true, type: string}
       config_sha256: {required: true, type: string}
       isolated_plan: {required: false, default: false, type: boolean}
@@ -40,6 +41,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           SOURCE_EXECUTOR_SHA: ${{ inputs.executor_sha }}
           SOURCE_CONFIG_SHA256: ${{ inputs.config_sha256 }}
+          SOURCE_SEPARATE_PACKAGE: ${{ inputs.separate_package }}
           SOURCE_ISOLATED_PLAN: ${{ inputs.isolated_plan }}
           SOURCE_PACKAGE_JSON: ${{ secrets.SOURCE_PLAN_PACKAGE_JSON }}
           SOURCE_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
