@@ -4,7 +4,7 @@ The dormant authenticated `/recover` route uses the same fixed signed workload,
 plan, run and expiry, canonical owner object and existing consumed intent. The
 unchanged unconditional release gate blocks before storage or vendor requests.
 In test-only released rehearsal it snapshots the existing intent/ledger/receipt
-and collects fixed GETs only: token-self, owner immediate family, and if a created
+and the reservation phase, then collects fixed GETs only: token-self, owner immediate family, and if a created
 ID was durably acknowledged, that profile plus its observed matching union.
 No arbitrary URL or request-supplied created ID is accepted.
 
@@ -61,14 +61,18 @@ invocation is refused because the private journal directory/file already exists,
 before any service or storage request. The read-only path is
 `inspectPrivateRunJournal` plus `/recover` (`collectDurableFatherRecovery`,
 blocked by the shipped release gate and rehearsed only with the test-only gate
-replacement): it snapshots intent/ledger/receipt and makes fixed GETs only,
+replacement): it snapshots intent/ledger/receipt and the reservation phase,
+makes fixed GETs only,
 reports the saved ID if any, and with a lost acknowledgment keeps identity
 unresolved even if a plausible new parent is observed. Recovery observations do
 not reconstruct a missing acknowledgment or prove a matching new parent is the
 one this run created. Original expiry still applies; no expired run is revived.
-Recovery evidence does not include the reservation record, so it cannot tell a
-rejected reservation from a committed one whose response was lost; nothing here
-resumes the postwrite upload.
+Private recovery evidence includes `reservation_phase`: `null` if no record
+exists, `reserved` if committed, `accounted` after receipt admission, or
+`unknown` for an unrecognized stored phase. It does not expose the reservation
+record or add a public status field. A rejected reservation can be distinguished
+from a committed one whose response was lost; nothing here resumes the
+postwrite upload.
 
 Rehearsed offline with synthetic values: real SQLite executor tests (saved and
 lost acknowledgment, each with a rejected and a lost-response reservation) and
@@ -92,13 +96,11 @@ fresh invocation because its private journal already exists. So the postwrite
 upload and `/complete` (`admitPostwriteReceipt`) never run for that run. The
 only path left is read-only inspection, as described above.
 
-Two related gaps are pinned by characterization tests, named
-"pins current gap (#808 finding N)". A change that removes a gap must flip its
-test on purpose:
+Two related findings are covered by synthetic tests:
 
-- Finding 1: the `/recover` snapshot carries intent, ledger and receipt but not
-  the reservation, so its evidence is identical whether a reservation committed
-  or none exists (`oauth-bootstrap/consumed-readonly-recovery.test.mjs`).
+- Finding 1: the private `/recover` snapshot now captures the reservation phase
+  in the same read-only transaction as intent, ledger and receipt
+  (`oauth-bootstrap/consumed-readonly-recovery.test.mjs`).
 - Finding 3: at this failure point the created ID is in the service-side durable
   intent only. The runner's thrown error, its progress receipts and its private
   and remote journals do not carry it
@@ -106,9 +108,8 @@ test on purpose:
 
 What a future recovery path would need (suggestions, not designed or reviewed):
 
-- An authenticated, read-only reservation status read (phase, `prior_total`,
-  `byte_limit`, run and recipient), or the reservation added to the `/recover`
-  snapshot, so recovery can tell a committed reservation from a rejected one.
+- If needed, separately authorize a read of the reservation details beyond the
+  phase (for example, `prior_total`, `byte_limit`, run and recipient).
 - An idempotent re-admit keyed on the committed reservation (same binding, run
   and recipient, and the ledger total still equal to `prior_total`) instead of a
   second `/reserve`. It must never replay create.
