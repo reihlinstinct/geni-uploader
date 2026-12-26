@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 BASE_ALLOWLIST = {
     ("GET", "user"), ("GET", "user_managed_profiles"),
-    ("GET", "profile"), ("GET", "profile_documents"), ("GET", "profile_photos"),
+    ("GET", "profile"), ("GET", "profile_documents"), ("GET", "profile_photos"), ("GET", "strict_source_preflight"),
     ("POST", "document_add"), ("POST", "photo_add"),
     ("POST", "document_tag"), ("POST", "photo_tag"),
 }
