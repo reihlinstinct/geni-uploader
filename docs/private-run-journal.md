@@ -11,9 +11,13 @@ runner disks are not durable across runner loss. No remote backup is promised.
 Only fixed stage names, opaque Git hashes/ref-attempt flags, known created ID and
 boolean status are accepted. Approval records, provider responses and credentials
 are not journal fields. Before the sole service execute request the runner awaits
-a fsynced execute-attempt record; similarly before completion. Failure after that
-point is uncertain even if the service may not have received the request. There
-is no create retry, reset or resume API. Read-only inspection verifies file mode,
+a fsynced execute-attempt record; similarly before completion. Before reserving
+post-write storage, the runner checks the `/execute` response against the fixed
+binding and fsyncs `execute_acknowledged` with the canonical created ID, if it
+received one. This stage is local only: it does not go to the remote progress
+journal or appear in errors. A failure to persist it stops before reservation.
+Failure after the execute-attempt record is uncertain even if the service may
+not have received the request. There is no create retry, reset or resume API. Read-only inspection verifies file mode,
 bounds, sequence/hash chain and same run/config. Partial last line or tampering
 blocks inspection rather than silently dropping evidence. A hash chain detects
 accidental corruption, not hostile rewriting by someone who controls the disk.
