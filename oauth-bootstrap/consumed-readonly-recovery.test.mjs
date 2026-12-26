@@ -49,8 +49,8 @@ test('pins current gap (#808 finding 1): recovery snapshot omits a committed pos
  // Gap: recovery evidence cannot tell a committed reservation (response lost) from none at all.
  assert.deepEqual(committed.recovery,none.recovery);
 });
-test('pins current gap (#808 finding 3): only the service-side durable intent retains the created ID after reservation response loss',{timeout:45000},async()=>{
- // Runner-side counterpart: oauth-bootstrap/protected-father-runner.test.mjs (#808 finding 3). A future fix must flip both on purpose.
+test('service-side durable intent retains the created ID after reservation response loss (#808)',{timeout:45000},async()=>{
+ // The runner-side local acknowledgment is tested in protected-father-runner.test.mjs.
  const x=await reservation808('committed');
  assert.equal(x.state.intent.phase,'uncertain');assert.equal(x.state.intent.created_id,x.id);assert.equal(x.state.reservation.phase,'reserved');assert.equal(x.state.receipt,null);
  assert.equal(x.recovery.created_id,x.id);assert.equal(x.recovery.identity_resolved,true);assert.equal(x.recovery.private_evidence.intent.created_id,x.id);

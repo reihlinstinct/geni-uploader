@@ -27,8 +27,9 @@ an expired approval. Persistent storage/recovery handoff remains open.
 ## Reservation failure after execution (#359)
 
 `runProtectedFatherJob` (`oauth-bootstrap/protected-father-runner.mjs`) runs:
-journal `execute_attempt`, one `/execute`, then `/reserve`, then the postwrite
-age upload (`persistPostWriteHandoff`) and `/complete`. The reservation is after
+journal `execute_attempt`, one `/execute`, a local `execute_acknowledged` when
+there is a validated ID, then `/reserve`, the postwrite age upload
+(`persistPostWriteHandoff`) and `/complete`. The reservation happens after
 the executor and before any postwrite ciphertext exists. It fails when the
 service rejects it or its response is lost. Either way the runner stops with
 `execute_attempted: true` ("create may have been consumed, never replay") and
@@ -44,9 +45,10 @@ State left behind:
   when the executor response reported `consumed_uncertain`.
 - Created ID: known only if the acknowledgment was saved. It is written to the
   durable intent (`advance(..., 'acknowledge', ..., created)`) right after the
-  POST response; with a lost acknowledgment `created_id` stays `null`. The
-  runner held the ID only in memory: neither its private journal (`created_id`
-  appears only in `completed`) nor its thrown error carries it.
+  POST response; with a lost acknowledgment `created_id` stays `null`. When the
+  runner receives a validated acknowledgment, it fsyncs only the canonical ID
+  in the private local journal before `/reserve`. The thrown error and early
+  remote progress remain ID-free.
 - Ledger: only the `pre_write` evidence object and its bytes.
 - Reservation: none if rejected or its write fails (the transaction writes
   nothing); `reserved`, with the pre-write total as `prior_total`, if the
@@ -92,16 +94,14 @@ fresh invocation because its private journal already exists. So the postwrite
 upload and `/complete` (`admitPostwriteReceipt`) never run for that run. The
 only path left is read-only inspection, as described above.
 
-Two related gaps are pinned by characterization tests, named
-"pins current gap (#808 finding N)". A change that removes a gap must flip its
-test on purpose:
+The offline tests track two related recovery findings:
 
 - Finding 1: the `/recover` snapshot carries intent, ledger and receipt but not
   the reservation, so its evidence is identical whether a reservation committed
   or none exists (`oauth-bootstrap/consumed-readonly-recovery.test.mjs`).
-- Finding 3: at this failure point the created ID is in the service-side durable
-  intent only. The runner's thrown error, its progress receipts and its private
-  and remote journals do not carry it
+- Finding 3: the service-side durable intent retains the ID. If the runner
+  received and validated it, the private local journal now retains it too,
+  without adding it to a thrown error or to remote progress before completion
   (`oauth-bootstrap/protected-father-runner.test.mjs`).
 
 What a future recovery path would need (suggestions, not designed or reviewed):
