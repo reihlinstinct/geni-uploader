@@ -77,19 +77,28 @@ for(const failure of['response_lost','rejected'])test('journaled runner reservat
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
-for(const scenario of ['no acknowledgment','mismatched acknowledgment','mismatched binding'])test('runner never records '+scenario,{skip:!key},async t=>{
+for(const scenario of ['no acknowledgment','acknowledgment without ID','acknowledgment with malformed ID','acknowledgment with owner ID','acknowledgment without matching created ID','mismatched acknowledgment','mismatched binding'])test('runner never records '+scenario,{skip:!key},async t=>{
  const f=fixture(),events=[],acknowledged=[];let reserves=0;
- if(scenario==='no acknowledgment'){
-  f.result.phase='consumed_uncertain';f.result.created_id=null;f.result.private_evidence.acknowledgment=null;
- }else if(scenario==='mismatched acknowledgment')f.result.private_evidence.acknowledgment.id='profile-990003';
- else f.result.private_evidence.binding.owner='profile-990004';
+ const evidence=f.result.private_evidence;
+ if(scenario==='mismatched acknowledgment')evidence.acknowledgment.id='profile-990003';
+ else if(scenario==='mismatched binding')evidence.binding.owner='profile-990004';
+ else{
+  f.result.phase='consumed_uncertain';f.result.created_id=null;
+  evidence.profile=null;evidence.family=null;evidence.union=null;
+  evidence.acknowledgment={
+   'no acknowledgment':null,
+   'acknowledgment without ID':{},
+   'acknowledgment with malformed ID':{id:'ZZ-invalid'},
+   'acknowledgment with owner ID':{id:evidence.binding.owner},
+   'acknowledgment without matching created ID':{id:'profile-990003'},
+  }[scenario];
+ }
  const state=mockGitAndService(t,f,undefined,undefined,reservationFailure808('rejected',()=>reserves++));
  await assert.rejects(runProtectedFatherJob(f.env,f.approvalBytes,f.prewriteBytes,event=>events.push(event),id=>acknowledged.push(id)),e=>e.execute_attempted===true);
  assert.equal(state().execute,1);assert.equal(state().complete,0);
  assert.equal(reserves,scenario==='no acknowledgment'?1:0);
  assert.deepEqual(acknowledged,[]);assert.equal(events.some(event=>'created_id' in event.receipt),false);
 });
-
 test('private acknowledgment persistence failure stops before any reserve or completion',{skip:!key},async t=>{
  const f=fixture();let reserves=0;
  const state=mockGitAndService(t,f,undefined,undefined,reservationFailure808('rejected',()=>reserves++));
