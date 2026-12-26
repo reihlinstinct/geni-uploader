@@ -45,3 +45,9 @@ test('uncertain evidence permits no-ID partial responses without promoting them'
  for(const k of ['acknowledgment','profile','family','union'])result.private_evidence[k]=null;
  assert.equal(validatePostWriteHandoff(env,result).profile,null);
 });
+
+test('uncertain evidence with a validated acknowledgment can still be handed off',()=>{
+ const {env,result}=fixture();result.phase='consumed_uncertain';
+ result.private_evidence.profile=null;result.private_evidence.family=null;result.private_evidence.union=null;
+ assert.deepEqual(validatePostWriteHandoff(env,result),result.private_evidence);
+});
