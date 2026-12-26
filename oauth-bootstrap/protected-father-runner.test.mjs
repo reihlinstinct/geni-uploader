@@ -81,8 +81,8 @@ for(const scenario of ['no acknowledgment','mismatched acknowledgment','mismatch
  const f=fixture(),events=[],acknowledged=[];let reserves=0;
  if(scenario==='no acknowledgment'){
   f.result.phase='consumed_uncertain';f.result.created_id=null;f.result.private_evidence.acknowledgment=null;
- }else if(scenario==='mismatched acknowledgment')f.result.private_evidence.acknowledgment.id='profile-999099';
- else f.result.private_evidence.binding.owner='profile-999098';
+ }else if(scenario==='mismatched acknowledgment')f.result.private_evidence.acknowledgment.id='profile-990003';
+ else f.result.private_evidence.binding.owner='profile-990004';
  const state=mockGitAndService(t,f,undefined,undefined,reservationFailure808('rejected',()=>reserves++));
  await assert.rejects(runProtectedFatherJob(f.env,f.approvalBytes,f.prewriteBytes,event=>events.push(event),id=>acknowledged.push(id)),e=>e.execute_attempted===true);
  assert.equal(state().execute,1);assert.equal(state().complete,0);
