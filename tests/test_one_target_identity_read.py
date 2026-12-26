@@ -104,6 +104,25 @@ def test_native_envelope_and_sealed_minimal_output(monkeypatch, tmp_path):
         with pytest.raises(Stop, match='native-run'):
             p.execute(env, dict(data, **{'actions/runs/100': bad_run}).__getitem__, clock=lambda: 100, seal=seal)
     assert not clear and not checked_owner and not (tmp_path / 'evidence').exists()
+
+    # A typo alone must not stand in for the canonical native-run field.
+    misspelled_run = dict(run)
+    misspelled_run['trigger_actor'] = misspelled_run.pop('triggering_actor')
+    native_lookups = []
+
+    def read_misspelled_run(path):
+        native_lookups.append(path)
+        assert path == 'actions/runs/100'
+        return misspelled_run
+
+    def unexpected_provider(*args, **kwargs):
+        pytest.fail('Malformed native run reached provider transport')
+
+    with pytest.raises((KeyError, Stop)):
+        p.execute(env, read_misspelled_run, clock=lambda: 100,
+                  factory=unexpected_provider, seal=seal)
+    assert native_lookups == ['actions/runs/100']
+    assert not clear and not checked_owner and not (tmp_path / 'evidence').exists()
     assert p.execute(env, data.__getitem__, clock=lambda: 100,
                      factory=lambda *args, **kwargs: lambda _: next(responses), seal=seal) == 'complete'
     assert checked_owner == [C['owner_id']]
