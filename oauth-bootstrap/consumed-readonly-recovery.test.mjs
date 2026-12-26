@@ -96,3 +96,18 @@ for(const [scenario,expected] of [['accounted','accounted'],['malformed-phase','
   assert.equal(recovery.production_enabled,false);assert.equal(posts,1);
  });
 }
+
+// #988: permit exactly one recovery response difference, without a field deny-list.
+test('only the private reservation phase differs between absent and malformed storage',{timeout:90000},async()=>{
+ const absent=await reservation808('rejected');
+ assert.equal(absent.reservationPresent,false);
+ assert.equal(absent.recovery.private_evidence.reservation_phase,null);
+ for(const scenario of ['malformed-phase','malformed-null']){
+  const malformed=await reservation808(scenario);
+  assert.equal(malformed.reservationPresent,true);
+  assert.deepEqual(malformed.recovery,{
+   ...absent.recovery,
+   private_evidence:{...absent.recovery.private_evidence,reservation_phase:'unknown'},
+  },scenario);
+ }
+});
