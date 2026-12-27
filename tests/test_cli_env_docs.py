@@ -41,6 +41,8 @@ ENTRY_POINTS = {
 
 # Environment variable -> designated docs that must mention it.
 ENV_DOCS = {
+    'FORBIDDEN_IDENTIFIERS': ['docs/synthetic-personas.md'],
+    'FORBIDDEN_IDENTIFIERS_REQUIRED': ['docs/synthetic-personas.md'],
     **{key: ['docs/primary-union-child-create.md'] for key in (
         'PRIMARY_UNION_EXISTING_CONFIRM', 'PRIMARY_UNION_CONFIG_JSON',
         'PRIMARY_UNION_CONFIG_SHA256', 'PRIMARY_UNION_CONFIRM', 'PRIMARY_UNION_DEBUG',
