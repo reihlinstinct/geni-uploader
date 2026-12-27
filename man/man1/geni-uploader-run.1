@@ -10,6 +10,7 @@ geni\-uploader\-run \- upload manifest sources to Geni with journaled, verified 
 .BI "[\-\-state " "STATE]"
 .B [\-\-smoke]
 .B [\-\-no\-repo\-sync]
+.BI "[\-\-resolve\-intent\-override " "SHA256]"
 .SH DESCRIPTION
 Executes the uploads described by the manifest. A write\-ahead journal is fsynced and pushed before every mutation; the acknowledged object ID and each tag result are checkpointed before readback, and every write is verified with a follow\-up GET. An interrupted run resumes from its journal.
 .PP
@@ -36,6 +37,9 @@ upload only the first item, then stop
 .TP
 .B \-\-no\-repo\-sync
 do not commit/push upload\-status.yaml back to the repo
+.TP
+.BI "\-\-resolve\-intent\-override " "SHA256"
+bind a protected one\-shot override to the exact private approval file
 .TP
 .B \-\-help
 Show a short summary and the option list, then exit.

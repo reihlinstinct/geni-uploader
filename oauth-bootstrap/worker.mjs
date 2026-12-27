@@ -570,6 +570,10 @@ export async function handle(
         redirect_uri: cfg.redirect,
         state: nonce,
       });
+      const userAgent = request.headers.get("User-Agent") || "";
+      if (/Mobi|Android|iPhone|iPad|iPod/i.test(userAgent)) {
+        target.searchParams.set("display", "mobile");
+      }
       const started = page("", 303, {
         location: target.href,
         "set-cookie": cookieHeader(COOKIE, cookie),

@@ -2,13 +2,17 @@ name: Geni source preparation (reusable, read-only)
 on:
   workflow_call:
     inputs:
+      separate_package: {required: false, default: false, type: boolean}
       executor_sha: {required: true, type: string}
       config_sha256: {required: true, type: string}
+      isolated_plan: {required: false, default: false, type: boolean}
     secrets:
       PRIMARY_SOURCE_TOKEN: {required: true}
       PRIMARY_SOURCE_BUNDLE: {required: true}
       SOURCE_PLAN_PACKAGE_JSON: {required: true}
-      FAMILY_TREE_PAT: {required: true}
+      # PLAN can use SSH instead. The runtime rejects a missing required credential.
+      FAMILY_TREE_PAT: {required: false}
+      FAMILY_TREE_PLAN_SSH_KEY: {required: false}
 permissions:
   contents: read
   actions: read
@@ -37,14 +41,22 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
           SOURCE_EXECUTOR_SHA: ${{ inputs.executor_sha }}
           SOURCE_CONFIG_SHA256: ${{ inputs.config_sha256 }}
+          SOURCE_SEPARATE_PACKAGE: ${{ inputs.separate_package }}
+          SOURCE_ISOLATED_PLAN: ${{ inputs.isolated_plan }}
           SOURCE_PACKAGE_JSON: ${{ secrets.SOURCE_PLAN_PACKAGE_JSON }}
           SOURCE_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
+          SOURCE_PLAN_SSH_KEY: ${{ secrets.FAMILY_TREE_PLAN_SSH_KEY }}
           PRIMARY_SOURCE_TOKEN: ${{ secrets.PRIMARY_SOURCE_TOKEN }}
           PRIMARY_SOURCE_BUNDLE: ${{ secrets.PRIMARY_SOURCE_BUNDLE }}
           SOURCE_TEMP: ${{ runner.temp }}/protected-source
         run: |
           set +x
           umask 077
+          if [ "$SOURCE_ISOLATED_PLAN" = "true" ] &&
+             { [ -z "$SOURCE_PACKAGE_JSON" ] || { [ -z "$SOURCE_TREE_PAT" ] && [ -z "$SOURCE_PLAN_SSH_KEY" ]; }; }; then
+            echo 'isolated source plan setup missing'
+            exit 1
+          fi
           PYTHONPATH=src python3 -m geni_uploader.runners.protected_source_approval --plan-only
       - name: Preserve encrypted source evidence
         if: always()
@@ -58,4 +70,5 @@ jobs:
         if: always()
         run: |
           rm -f -- "$RUNNER_TEMP/protected-source/raw.log" "$RUNNER_TEMP/protected-source/tree-token" "$RUNNER_TEMP/protected-source/geni-token"
-          rm -rf -- "$RUNNER_TEMP/protected-source/plan"
+          rm -f -- "$RUNNER_TEMP/protected-source/plan-ssh-key" "$RUNNER_TEMP/protected-source/plan-known-hosts"
+          rm -rf -- "$RUNNER_TEMP/protected-source/plan" "$RUNNER_TEMP/protected-source/source-package" "$RUNNER_TEMP/protected-source/checkout"

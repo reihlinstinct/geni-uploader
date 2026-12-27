@@ -152,6 +152,14 @@
       "evidence": "pull-requests: write",
       "issue": "https://github.com/reihlinstinct/gemini-pr-review/issues/1",
       "reason": "Owner-approved event-driven Gemini PR review; COMMENT-only advisory reviews, idempotent per head SHA. Tracked in reihlinstinct/gemini-pr-review#1."
+    },
+    {
+      "path": ".github/workflows/publish-strict-image.yml",
+      "rule": "job-write",
+      "scope": "publish",
+      "evidence": "packages: write",
+      "issue": "https://github.com/reihlinstinct/geni-uploader/pull/973",
+      "reason": "Owner-approved package write only for the manual strict image publish job; the separate build is contents-read only and the fixed-tag publication has no Geni access."
     }
   ]
 }

@@ -2,7 +2,7 @@
 import{createHash}from'node:crypto';
 import{persistPrivateApprovalRecord}from'./private-approval-writer.mjs';
 import{persistProtectedJobEvidence}from'./protected-job-evidence.mjs';
-import{persistPostWriteHandoff}from'./post-write-job-handoff.mjs';
+import{persistPostWriteHandoff,validatePostWriteHandoff}from'./post-write-job-handoff.mjs';
 const hash=x=>createHash('sha256').update(x).digest('hex');
 const need=x=>{if(!x)throw Error('protected father runner blocked');};
 const exact=(x,ks)=>need(x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(',')===[...ks].sort().join(','));
@@ -40,13 +40,14 @@ export async function protectedRunnerService(env,c,route,body){
 }
 /** The caller supplies private captured approval and prewrite bytes in memory.
  * Both are pinned before any write. No arbitrary callback/destination/dependency
- * injection. Partial receipts go only to the caller's private journal callback.
+ * injection. The caller records opaque progress separately from the validated
+ * ID, which must be persisted only in the private local journal.
  * No automatic retry at any boundary, including service response loss.
  */
-export async function runProtectedFatherJob(env,approvalBytes,prewriteBytes,onProgress){
+export async function runProtectedFatherJob(env,approvalBytes,prewriteBytes,onProgress,persistLocalAcknowledgment){
  let executeAttempted=false;
  try{
-  const c=protectedRunnerConfig(env);need(typeof onProgress==='function'&&approvalBytes instanceof Uint8Array&&prewriteBytes instanceof Uint8Array&&hash(prewriteBytes)===c.prewrite_sha256);
+  const c=protectedRunnerConfig(env);need(typeof onProgress==='function'&&typeof persistLocalAcknowledgment==='function'&&approvalBytes instanceof Uint8Array&&prewriteBytes instanceof Uint8Array&&hash(prewriteBytes)===c.prewrite_sha256);
   const approval=await persistPrivateApprovalRecord(env,approvalBytes,x=>onProgress({stage:'approval',receipt:x}));
   const preEnv=storageEnv(env,c.prewrite_storage,approval.source.commit);
   const pre=await persistProtectedJobEvidence(preEnv,prewriteBytes,x=>onProgress({stage:'pre_write',receipt:x}));
@@ -54,6 +55,12 @@ export async function runProtectedFatherJob(env,approvalBytes,prewriteBytes,onPr
   await onProgress({stage:'execute_attempt',receipt:{execute_attempted:true}});
   executeAttempted=true;
   const result=await protectedRunnerService(env,c,'/execute',{uploads:{approval:{commit:approval.source.commit,blob_sha:approval.source.blob_sha,content_sha256:approval.source.content_sha256},prewrite:pre.descriptor}});
+  // Preserve only the validated acknowledgment in the private local journal.
+  // The existing writer independently revalidates the full handoff before upload.
+  validatePostWriteHandoff(env,result);
+  if(result.created_id!==null){
+   await persistLocalAcknowledgment(result.created_id);
+  }
   const reservation=await protectedRunnerService(env,c,'/reserve',{});need(reservation.phase==='postwrite_ciphertext_budget_reserved'&&reservation.byte_limit===1048576&&reservation.prior_total===pre.descriptor.byte_length&&reservation.retry_allowed===false&&reservation.production_enabled===false);
   const postEnv=storageEnv(env,c.postwrite_storage,pre.descriptor.commit,pre.descriptor.byte_length);
   const persisted=await persistPostWriteHandoff(postEnv,result,x=>onProgress({stage:'readback',receipt:x}));

@@ -18,6 +18,7 @@ with create/update paths first:
 | runners/household_relationship_read | read-only |
 | runners/household_precreate_read | read-only |
 | runners/bounded_tree_snapshot | read-only |
+| runners/tree_crawl | read-only |
 | runners/parent_household_read | read-only |
 | workflow/secondary_probe | read-only |
 

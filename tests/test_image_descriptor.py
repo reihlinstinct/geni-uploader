@@ -280,3 +280,53 @@ def test_publish_image_authority_is_unchanged():
     for step in steps:
         if "uses" in step:
             assert "@" in step["uses"] and len(step["uses"].split("@")[1].split()[0]) == 40
+
+
+def legacy_publish_guard():
+    data, steps = _build_steps()
+    names = [step.get('name') for step in steps]
+    at = names.index('Require the legacy build context before publishing')
+    assert at == 1 and steps[0]['uses'].startswith('actions/checkout@')
+    assert steps[0]['with']['fetch-depth'] == '0'
+    assert at < names.index('Build the generic image') < names.index('Push to ghcr.io')
+    assert not any(key in steps[at] for key in ('if', 'continue-on-error'))
+    assert 'continue-on-error' not in data['jobs']['build']
+    assert 'always()' not in steps[names.index('Build the generic image')].get('if', '')
+    assert 'always()' not in steps[names.index('Push to ghcr.io')].get('if', '')
+    return steps[at]['run']
+
+
+@pytest.mark.parametrize('change,expected', [
+    (None, 'image provenance: OK'),
+    ('strict_root', 'root Dockerfile does not match'),
+    ('missing_revision', 'root Dockerfile does not match'),
+    ('stale_root_copy', 'image is stale'),
+    ('moved_descriptor_revision', 'descriptor revision differs'),
+    ('changed_workflow_pin', 'IMAGE pin differs'),
+])
+def test_legacy_publisher_pre_docker_guard(repo, change, expected):
+    root, revision = repo
+    run = legacy_publish_guard()
+    fixed_revision = '8447ae01fa634b194e4f0fee5f1bb15c444867db'
+    assert run.count(fixed_revision) == 1 and run.startswith('set -euo pipefail\n')
+    assert 'python3 tools/image_provenance.py docs/image-release.json' in run
+    run = run.replace(fixed_revision, '9' * 40 if change == 'missing_revision' else revision)
+    descriptor = root / 'docs/image-release.json'
+    descriptor.parent.mkdir()
+    tip.descriptor_for(root, revision).rename(descriptor)
+    tools = root / 'tools'
+    tools.mkdir()
+    (tools / 'image_provenance.py').write_bytes((ROOT / 'tools/image_provenance.py').read_bytes())
+    if change == 'strict_root':
+        (root / 'Dockerfile').write_text(tip.DOCKERFILE.replace('CMD', 'COPY extra.py /opt/extra.py\nCMD'))
+    elif change == 'stale_root_copy':
+        (root / 'engine.py').write_text('print(17)\n')
+    elif change == 'moved_descriptor_revision':
+        value = json.loads(descriptor.read_text())
+        value['engine_revision'] = '8' * 40
+        descriptor.write_text(json.dumps(value))
+    elif change == 'changed_workflow_pin':
+        (root / ip.WORKFLOW).write_text(tip.WORKFLOW.replace(DIGEST, NEW))
+    result = subprocess.run(['bash', '-c', run], cwd=root, capture_output=True, text=True, check=False)
+    assert (result.returncode == 0) == (change is None)
+    assert expected in result.stdout + result.stderr

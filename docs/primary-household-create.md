@@ -29,8 +29,10 @@ transport and post-create proofs remain in use. New private names distinguish
 the create config from read configs. Private evidence writer access is required.
 
 An exact plan permits one new partner in a new union or1-4children at an exact
-two-parent union. Only the primary partner mode may carry an optional exact birth date.
-Child dates remain rejected here; the separate exact-union child consumer owns that opt-in.
+two-parent union. Only the primary partner mode may carry an optional exact birth date and an
+optional exact death date, each independently pinned in the approved payload and read
+back after creation. Child dates remain rejected here; the separate exact-union child
+consumer owns that opt-in.
 No merge, existing-profile/fact edit, photos, email or
 invitation is added. Bilingual payload, living/private status, complete visible
 anchor graph, boundary edges and each risk acceptance must be part of the exact
@@ -114,3 +116,7 @@ The source date and any calendar conversion belong in the exact package preview.
 All existing custody, actor, executor, expiry, environment and human approval
 gates remain mandatory. No workflow, protected environment or secret changes
 are needed or authorized by this support.
+
+## Deceased profiles (opt-in, primary models only)
+
+The primary partner and primary union-child models accept `is_alive: false` for new entries. `public` must still be false and `is_alive` must be a bool. The legacy secondary models stay living-only. Created profiles are verified with the same `is_alive` value. No death date or place is accepted here; birth-date rules are unchanged.

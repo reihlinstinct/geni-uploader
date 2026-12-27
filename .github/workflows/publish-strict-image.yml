@@ -1,0 +1,131 @@
+name: Publish strict uploader image (manual, never pins)
+
+on:
+  workflow_dispatch:
+    inputs:
+      executor_sha:
+        description: Exact reviewed publisher commit on master
+        required: true
+        type: string
+      confirm:
+        description: PUBLISH_STRICT_UPLOADER_IMAGE
+        required: true
+        type: string
+
+permissions: {}
+concurrency:
+  group: geni-uploader-strict-image-publication
+  cancel-in-progress: false
+
+env:
+  ARCHIVE_NAME: strict-uploader-image-transfer
+  SOURCE_REPO: https://github.com/reihlinstinct/geni-uploader
+  LOCAL_IMAGE: geni-uploader-strict-candidate:local
+
+jobs:
+  build:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.confirm == 'PUBLISH_STRICT_UPLOADER_IMAGE' }}
+    permissions:
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    outputs:
+      archive_sha: ${{ steps.build.outputs.archive_sha }}
+      image_id: ${{ steps.build.outputs.image_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - id: build
+        name: Build and inspect only the reviewed Git blobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          tool=tools/strict_image/strict_release.py
+          source_sha=$(python "$tool" source)
+          export GIT_TERMINAL_PROMPT=0
+          git -c credential.helper= fetch --no-tags "$SOURCE_REPO.git" "$source_sha"
+          context="$RUNNER_TEMP/strict-context"
+          transfer="$RUNNER_TEMP/strict-transfer"
+          python "$tool" stage "$GITHUB_WORKSPACE" "$context"
+          mkdir -m 700 "$transfer"
+          # Only the reviewed context reaches the daemon; no build arguments or credentials.
+          docker build --pull --platform linux/amd64 \
+            --label "org.opencontainers.image.source=$SOURCE_REPO" \
+            --label "org.opencontainers.image.revision=$source_sha" \
+            --tag "$LOCAL_IMAGE" "$context"
+          python "$tool" paths > "$RUNNER_TEMP/strict-paths"
+          mapfile -t paths < "$RUNNER_TEMP/strict-paths"
+          test "${#paths[@]}" = 17
+          docker run --rm --network none --entrypoint sha256sum "$LOCAL_IMAGE" "${paths[@]}" > "$RUNNER_TEMP/strict-baked"
+          docker image inspect "$LOCAL_IMAGE" > "$RUNNER_TEMP/strict-inspect"
+          docker history --no-trunc --format '{{json .}}' "$LOCAL_IMAGE" > "$RUNNER_TEMP/strict-history"
+          python "$tool" build-check "$RUNNER_TEMP/strict-inspect" "$RUNNER_TEMP/strict-baked" "$RUNNER_TEMP/strict-history"
+          docker run --rm --network none --entrypoint python "$LOCAL_IMAGE" -c 'import yaml; print("pyyaml ok")'
+          set +e
+          smoke=$(docker run --rm --network none "$LOCAL_IMAGE" 2>&1)
+          status=$?
+          set -e
+          test "$status" -ne 0
+          grep -Fq 'error: set GENI_UPLOAD_REPO' <<< "$smoke"
+          docker save "$LOCAL_IMAGE" | gzip -n > "$transfer/image.tar.gz"
+          archive_sha=$(sha256sum "$transfer/image.tar.gz" | cut -d' ' -f1)
+          image_id=$(docker image inspect --format '{{.Id}}' "$LOCAL_IMAGE")
+          printf 'archive_sha=%s\nimage_id=%s\n' "$archive_sha" "$image_id" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ env.ARCHIVE_NAME }}
+          path: ${{ runner.temp }}/strict-transfer/image.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+  publish:
+    needs: build
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.confirm == 'PUBLISH_STRICT_UPLOADER_IMAGE' }}
+    permissions:
+      contents: read
+      packages: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ env.ARCHIVE_NAME }}
+          path: ${{ runner.temp }}/strict-transfer
+      - name: Verify same-run image handoff without executing it
+        env:
+          ARCHIVE_SHA: ${{ needs.build.outputs.archive_sha }}
+          EXPECTED_ID: ${{ needs.build.outputs.image_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$ARCHIVE_SHA" =~ ^[0-9a-f]{64}$ && "$EXPECTED_ID" =~ ^sha256:[0-9a-f]{64}$ ]]
+          archive="$RUNNER_TEMP/strict-transfer/image.tar.gz"
+          [[ -f "$archive" && ! -L "$archive" ]]
+          printf '%s  %s\n' "$ARCHIVE_SHA" "$archive" | sha256sum -c -
+          docker load --input "$archive"
+          test "$(docker image inspect --format '{{.Id}}' "$LOCAL_IMAGE")" = "$EXPECTED_ID"
+      - name: Publish exactly one previously absent strict tag
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+          EXPECTED_ID: ${{ needs.build.outputs.image_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tool=tools/strict_image/strict_release.py
+          tag=$(python "$tool" tag)
+          docker tag "$LOCAL_IMAGE" "$tag"
+          export DOCKER_CONFIG
+          DOCKER_CONFIG=$(mktemp -d "$RUNNER_TEMP/strict-docker.XXXXXX")
+          trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
+          printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unset REGISTRY_TOKEN
+          python "$tool" registry-before
+          docker push "$tag"
+          ref=$(python "$tool" registry-after "$EXPECTED_ID")
+          printf 'Pushed %s\n\nIndependent digest pull and qualification are still required. No image pins changed.\n' "$ref" >> "$GITHUB_STEP_SUMMARY"

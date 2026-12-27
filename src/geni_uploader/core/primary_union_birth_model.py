@@ -7,17 +7,17 @@ union_check = base.union_check
 
 
 def plan(value):
-    return base.plan(value, allow_birth=True)
+    return base.plan(value, allow_birth=True, allow_deceased=True)
 
 
 def vendor_payload(value):
-    return base.vendor_payload(value, allow_birth=True)
+    return base.vendor_payload(value, allow_birth=True, allow_deceased=True)
 
 
 def profile_check(actual, expected, target, allow_unknown, *, created=False):
     return base.profile_check(actual, expected, target, allow_unknown,
-                              created=created, allow_birth=True)
+                              created=created, allow_birth=True, allow_deceased=True)
 
 
 def execute(value, io, store, save, clock):
-    return base.execute(value, io, store, save, clock, allow_birth=True)
+    return base.execute(value, io, store, save, clock, allow_birth=True, allow_deceased=True)

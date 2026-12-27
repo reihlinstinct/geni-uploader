@@ -146,6 +146,34 @@ class Tests(unittest.TestCase):
         self.assertIn('/.github/ @reihl', owners)
         self.assertIn('/tools/token-probe/ @reihl', owners)
 
+    def test_primary_probe_uses_the_protected_single_get_path(self):
+        root = Path(__file__).parents[1]
+        workflow = (root / '.github/workflows/primary-upload-rate-probe.yml').read_text()
+        for guard in (
+            "github.repository == 'reihlinstinct/geni-uploader'",
+            "github.event_name == 'workflow_dispatch'",
+            "github.ref == 'refs/heads/master'",
+            'github.run_attempt == 1',
+            "github.actor == 'reihl' && github.triggering_actor == 'reihl'",
+            "github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct'",
+            "inputs.confirm == 'CHECK'",
+            'environment: geni-upload-write',
+            'contents: read',
+            'ref: ${{ github.sha }}',
+            'persist-credentials: false',
+            'run: python3 -I tools/token-probe/check.py',
+        ):
+            self.assertIn(guard, workflow)
+        before, secret_step = workflow.split('      - name: One primary account GET, fixed output only', 1)
+        self.assertNotIn('secrets.', before)
+        self.assertEqual(secret_step.count('secrets.'), 1)
+        self.assertIn('TOKEN_PROBE_CREDENTIAL: ${{ secrets.GENI_ACCESS_TOKEN }}', secret_step)
+        self.assertEqual(workflow.count('      - '), 2)
+        self.assertEqual(workflow.count('        run:'), 1)
+        for forbidden in ('upload-artifact', 'schedule:', 'pull_request', 'repository_dispatch',
+                          'workflow_call', ': write\n', 'secrets.GENI_OAUTH_REFRESH_BUNDLE', 'FAMILY_TREE_PAT'):
+            self.assertNotIn(forbidden, workflow)
+
 
 if __name__ == '__main__':
     unittest.main()
