@@ -182,6 +182,9 @@ class PrimaryDuplicates(unittest.TestCase):
             (account2, {"per_page": 50.0, "results": []}, "ENVELOPE_KEYS"),
             (account2, {"links": ["raw-response-marker"], "results": []}, "ENVELOPE_KEYS"),
             (account2, {"status": None, "results": []}, "ENVELOPE_KEYS"),
+            # Unknown keys take precedence even if results is missing or is not a list.
+            (account2, {"synthetic_sensitive": "raw-response-marker"}, "ENVELOPE_KEYS"),
+            (account2, {"synthetic_sensitive": "raw-response-marker", "results": False}, "ENVELOPE_KEYS"),
             (account2, {}, "ENVELOPE_RESULTS_LIST"),
             (account2, {"results": "raw-response-marker"}, "ENVELOPE_RESULTS_LIST"),
             (account2, {**full_routes()[account2], "results": [{"id": "invalid-external-id", "title": "private-title"}]}, "ROW_FIELDS"),
