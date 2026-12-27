@@ -291,7 +291,7 @@ async function loginCallback(request, env, cfg, url, fetcher, diagnostic) {
     .setIssuedAt()
     .setExpirationTime("10m")
     .sign(sessionKey(env));
-  const response = page("", 303, { location: cfg.origin + "/" });
+  const response = page("", 303, { location: cfg.origin + (stored.return_path === "/primary-ready" ? "/primary-ready" : "/") });
   response.headers.append("set-cookie", cookieHeader(SESSION_COOKIE, session));
   response.headers.append("set-cookie", cookieHeader(LOGIN_COOKIE, "", 0));
   return response;
@@ -397,6 +397,8 @@ export class OneTimeState {
           (data.payload.mode !== "ready" ||
             data.payload.purpose !== "connect" ||
             data.payload.destination !== "primary")) ||
+        (data.payload?.return_path !== undefined &&
+          (data.payload.return_path !== "/primary-ready" || !/^[a-f0-9]{64}$/.test(data.payload.verifier || "") || data.payload.purpose !== undefined || data.payload.mode !== undefined || data.payload.destination !== undefined)) ||
         (data.payload?.verifier !== undefined &&
           !/^[a-f0-9]{64}$/.test(data.payload.verifier)) ||
         !/^[a-f0-9]{64}$/.test(data.binding)
@@ -477,7 +479,8 @@ export async function handle(
         deps.fetcher,
         diagnostic,
       );
-    if (request.method === "POST" && url.pathname === "/login") {
+    if (request.method === "POST" && ["/login", "/login-primary-ready"].includes(url.pathname)) {
+      if (url.search) fail();
       diagnostic.stage = "github-origin";
       if (request.headers.get("Origin") !== cfg.origin) fail();
       const nonce = random(),
@@ -490,7 +493,7 @@ export async function handle(
         "issue",
         "github-login",
         await digest(binding),
-        { verifier },
+        { verifier, ...(url.pathname === "/login-primary-ready" ? { return_path: "/primary-ready" } : {}) },
       );
       const hash = await crypto.subtle.digest(
         "SHA-256",
@@ -521,16 +524,22 @@ export async function handle(
     try {
       subject = await identity(request, env, cfg);
     } catch {
-      if (request.method !== "GET" || url.pathname !== "/" || url.search)
+      if (request.method !== "GET" || !["/", "/primary-ready"].includes(url.pathname) || url.search)
         fail();
       return page(
-        '<h1>Identity check</h1><p>Sign in at GitHub using the approved account. No password or 2FA is collected here.</p><form method="post" action="/login"><button>Sign in with GitHub</button></form>',
+        url.pathname === "/primary-ready"
+          ? '<meta name="viewport" content="width=device-width, initial-scale=1"><main><h1>Primary connection for tool runs</h1><p>Requested mode: PRIMARY UPLOAD-READY. This page does not offer storage-only or secondary connections.</p><p>First sign in to GitHub with the approved account. After sign-in, you will return to this same mode and review it before Geni opens.</p><form method="post" action="/login-primary-ready"><button>Sign in with GitHub for primary-ready setup</button></form><p>No Geni authorization starts on this page. No profiles are created or changed.</p></main>'
+          : '<h1>Identity check</h1><p>Sign in at GitHub using the approved account. No password or 2FA is collected here.</p><form method="post" action="/login"><button>Sign in with GitHub</button></form>',
         200,
         {
           "set-cookie": cookieHeader(SESSION_COOKIE, "", 0),
           "referrer-policy": "strict-origin",
         },
       );
+    }
+    if (request.method === "GET" && url.pathname === "/primary-ready" && !url.search) {
+      if (env.PRIMARY_ALLOW_UPLOAD_READY !== "true" || env.DISCOVERY_ONLY === "true" || env.SECONDARY_ONLY === "true") fail();
+      return page('<meta name="viewport" content="width=device-width, initial-scale=1"><main><h1>Confirm primary upload-ready connection</h1><p>Requested mode: PRIMARY UPLOAD-READY. Destination: PRIMARY.</p><p>This is not credential-storage-only setup. It enables the primary credential for separately approved tool runs. Upload and profile-change approval remain separate.</p><p>Confirm that Geni is signed in to the intended account. The next button opens Geni authorization. A completed callback will identify this requested mode; a separate consumer check must confirm the current stored state.</p><form method="post" action="/start-ready"><button>Confirm PRIMARY UPLOAD-READY and continue to Geni</button></form><p>No storage-only or secondary option is available on this page. To cancel, close it.</p></main>', 200, { "referrer-policy": "strict-origin" });
     }
     if (request.method === "GET" && url.pathname === "/" && !url.search) {
       if (env.DISCOVERY_ONLY === "true") return page(
