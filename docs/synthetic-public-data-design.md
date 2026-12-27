@@ -131,7 +131,9 @@ checksum-failure test proves the ID values cannot validate; independent
 review at the exact head. No live Geni effect. No real personal data appears
 in any file, issue or PR text produced by this work.
 
-The forbidden list matches case-insensitively, with no minimum entry length.
+The forbidden list matches case-insensitively. An entry shorter than three
+characters is refused rather than scanned: it would match nearly every line
+and bury a real finding, so the run fails and asks the owner to fix the secret.
 Paths of every tracked file are checked, including binary and synthetic files;
 text checks retain the pattern scanner's text-file filters. Matching paths are
 redacted in logs. The job prints an explicit evaluated result when the list is
