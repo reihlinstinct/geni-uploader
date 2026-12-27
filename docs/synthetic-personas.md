@@ -27,6 +27,8 @@ lists the maintainer's own real identifiers. They are never stored in the
 repository. CI supplies them from the Actions secret of the same name; when
 unset (fork pull requests, local runs) the check is skipped with a notice.
 A match prints `forbidden identifier: <file>:<line>` and never the value.
+An entry shorter than three characters is refused rather than scanned, so a
+broken secret fails the run instead of flagging every file.
 
 ```sh
 python tools/check_public_placeholders.py [--root DIR] [--write-baseline]

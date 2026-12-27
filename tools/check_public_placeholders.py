@@ -106,6 +106,12 @@ def findings(root):
                     yield name, lineno, m.group(), 'structured-id'
 
 
+# A one- or two-character value matches nearly every line, which turns the
+# check into noise and buries a real finding. Such an entry is a broken secret,
+# so the scan fails closed and tells the owner to fix it.
+MIN_FORBIDDEN_LENGTH = 3
+
+
 def forbidden_values():
     """Owner-specific identifiers that must never appear in the tree.
 
@@ -252,6 +258,12 @@ def main():
                     print('baseline additions in a PR require the '
                           "'synthetic-baseline-grow' label (owner-reviewed)")
     values = forbidden_values()
+    short_values = [v for v in values if len(v) < MIN_FORBIDDEN_LENGTH]
+    if short_values:
+        print(f'::error::forbidden-identifier list has {len(short_values)} '
+              f'entry shorter than the {MIN_FORBIDDEN_LENGTH}-character minimum; '
+              'fix the secret')
+        values = [v for v in values if len(v) >= MIN_FORBIDDEN_LENGTH]
     forbidden = sorted(set(forbidden_findings(root, values))) if values else []
     for f, n, v, c in forbidden:
         print(f'forbidden identifier: {f}:{n}')
@@ -263,7 +275,8 @@ def main():
     missing_required = not values and os.environ.get('FORBIDDEN_IDENTIFIERS_REQUIRED') == 'true'
     if missing_required:
         print('::error::required forbidden-identifier list is unavailable')
-    violations = int(missing_required) + len(bad) + len(stale) + growth_violations + len(forbidden)
+    violations = (int(missing_required) + int(bool(short_values)) + len(bad) + len(stale)
+                  + growth_violations + len(forbidden))
     print(f'public placeholder check: {violations} violations')
     return 1 if violations else 0
 

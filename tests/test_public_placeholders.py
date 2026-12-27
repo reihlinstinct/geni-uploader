@@ -614,3 +614,30 @@ def test_populated_secret_reports_positive_evaluation(tmp_path):
                                                  'FORBIDDEN_IDENTIFIERS_REQUIRED': 'true'})
     assert result.returncode == 0
     assert 'forbidden-identifier scan: evaluated; 0 findings' in result.stdout
+
+
+def test_forbidden_identifier_shorter_than_minimum_fails_closed(tmp_path):
+    # A one- or two-character entry matches nearly every line: the scan must
+    # refuse it rather than run noisy, and it must never echo the value.
+    short = 'q7'
+    subprocess.run(['git', 'init', '-q'], cwd=tmp_path, check=True)
+    (tmp_path / 'notes.md').write_text('ordinary text\n', encoding='utf-8')
+    subprocess.run(['git', 'add', '.'], cwd=tmp_path, check=True)
+    result = run_checker('--root', str(tmp_path), env={'FORBIDDEN_IDENTIFIERS': short})
+    assert result.returncode == 1
+    assert 'shorter than the 3-character minimum' in result.stdout
+    assert short not in result.stdout
+
+
+def test_forbidden_identifier_at_minimum_length_is_scanned(tmp_path):
+    # Three characters is the floor: the entry is used, and a match is reported
+    # by path and line only.
+    value = 'q7z'
+    subprocess.run(['git', 'init', '-q'], cwd=tmp_path, check=True)
+    (tmp_path / 'notes.md').write_text(f'carries {value} inside\n', encoding='utf-8')
+    subprocess.run(['git', 'add', '.'], cwd=tmp_path, check=True)
+    result = run_checker('--root', str(tmp_path), env={'FORBIDDEN_IDENTIFIERS': value})
+    assert result.returncode == 1
+    assert 'forbidden identifier: notes.md:1' in result.stdout
+    assert 'forbidden-identifier scan: evaluated; 1 findings' in result.stdout
+    assert value not in result.stdout

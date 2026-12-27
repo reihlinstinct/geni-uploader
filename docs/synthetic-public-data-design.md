@@ -77,8 +77,11 @@ excluding `synthetic/`, itself and its tests, and flags:
   `FORBIDDEN_IDENTIFIERS` environment variable (newline or comma separated;
   CI supplies it from the repository Actions secret of the same name) and
   fails on any tracked file whose path or text contains one, without
-  printing the value. Pull requests from forks do not receive the secret, so
-  the check is skipped there with an explicit notice and re-runs on merge.
+  printing the value. An entry shorter than three characters is refused
+  rather than scanned: it would match nearly every line and bury a real
+  finding, so the run fails with a message telling the owner to fix the
+  secret. Pull requests from forks do not receive the secret, so the check
+  is skipped there with an explicit notice and re-runs on merge.
 
 The scanner contains only regexes, the check-digit function, the reserved
 range definitions and the baseline file - no list of real names, numbers or
