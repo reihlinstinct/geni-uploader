@@ -26,9 +26,11 @@ FIELDS = FIELDS + ',about_me,claimed'
 
 class ScopedVendor(HTTPS):
     """Exact fixed routes. One consumed send per entry, proof latch before next."""
-    def __init__(self, token, value):
+    def __init__(self, token, value, *, model=core, fields=FIELDS):
         super().__init__('www.geni.com', token, capture_failure=True)
-        self.plan = core.plan(value)
+        self.model = model
+        self.fields = fields
+        self.plan = model.plan(value)
         self.profiles = {'profile', *value['profiles']}
         self.families = {value['anchor']}
         self.unions = set(value['family'])
@@ -45,7 +47,7 @@ class ScopedVendor(HTTPS):
         c = self.plan
         require(self.calls < self.budget and time.time() < c['expires_at'])
         if method == 'GET':
-            allowed = {'/api/' + x + '?fields=' + FIELDS + '&only_ids=true' for x in self.profiles}
+            allowed = {'/api/' + x + '?fields=' + self.fields + '&only_ids=true' for x in self.profiles}
             allowed |= {'/api/' + x + '?fields=id,partners,children,status&only_ids=true' for x in self.unions}
             allowed |= {'/api/' + x + '/immediate-family?only_ids=true' for x in self.families}
             require(route in allowed)
@@ -68,7 +70,7 @@ class IO(BaseIO):
         self.evidence = evidence
 
     def get_profile(self, target):
-        actual = self.request('GET', '/api/' + target + '?fields=' + FIELDS + '&only_ids=true')
+        actual = self.request('GET', '/api/' + target + '?fields=' + self.client.fields + '&only_ids=true')
         if self.client.pending and target in self.client.created:
             self.proofs['profile'] = copy.deepcopy(actual)
         return actual
@@ -93,7 +95,7 @@ class IO(BaseIO):
                 else:
                     graph[c.target][created] = 'child'
                 try:
-                    core.shared.graph_check(actual, target, graph, external_edges=c.plan['external_edges'])
+                    c.model.shared.graph_check(actual, target, graph, external_edges=c.plan['external_edges'])
                 except Blocked:
                     if self.evidence is not None:
                         nodes = actual.get('nodes') if type(actual) is dict else None
@@ -122,7 +124,11 @@ class IO(BaseIO):
         require(not c.pending and c.post_count < len(c.plan['entries'])
                 and anchor == c.plan['anchor'] and mode == c.plan['mode'])
         expected = c.plan['entries'][c.post_count]['payload']
-        require(body == core.vendor_payload(expected))
+        expected_body = c.model.vendor_payload(expected)
+        require(body == expected_body)
+        if 'birth' in body:
+            body = copy.deepcopy(body)
+            body['birth']['date'] = {k: str(v) for k, v in body['birth']['date'].items()}
         self.proofs = {}
         # Consume transport latch before send; save decoded ACK before any ID/body
         # interpretation. A union-shaped ACK is evidence, never a new-ID source.
@@ -143,14 +149,14 @@ class IO(BaseIO):
         c = self.client
         require(c.pending and c.created[-1] == created and c.target == target
                 and self.proofs.get('graph') == graph)
-        core.profile_check(self.proofs['profile'], c.plan['entries'][c.post_count - 1]['payload'],
+        c.model.profile_check(self.proofs['profile'], c.plan['entries'][c.post_count - 1]['payload'],
                            created, c.plan['allow_unknown_merge'], created=True)
-        core.shared.graph_check(self.proofs['anchor'], c.plan['anchor'], graph,
+        c.model.shared.graph_check(self.proofs['anchor'], c.plan['anchor'], graph,
                                 external_edges=c.plan['external_edges'])
-        boundary = core.shared.boundary_edges(c.plan, target, graph[target])
-        core.shared.graph_check(self.proofs['reciprocal'], created, {target: graph[target]},
+        boundary = c.model.shared.boundary_edges(c.plan, target, graph[target])
+        c.model.shared.graph_check(self.proofs['reciprocal'], created, {target: graph[target]},
                                 external_edges=boundary)
-        core.union_check(self.proofs['union'], target, graph[target],
+        c.model.union_check(self.proofs['union'], target, graph[target],
                          c.plan['accept_omitted_union_fields'])
         c.graph = copy.deepcopy(graph)
         c.pending = False

@@ -17,7 +17,8 @@ export function validatePostWriteHandoff(env,result){
  const expected=JSON.parse(fixed);binding(expected);need(JSON.stringify(expected)===fixed&&fields.every(k=>e.binding[k]===expected[k]));
  const id=result.created_id;need(id===null||(typeof id==='string'&&/^profile-[1-9][0-9]{0,29}$/.test(id)&&id!==expected.owner));
  for(const k of ['acknowledgment','profile','family','union'])need(e[k]===null||(Object.getPrototypeOf(e[k])===Object.prototype));
- if(id!==null)need(e.acknowledgment?.id===id);
+ // A present acknowledgment must bind to a canonical ID; it is not a lost response.
+ need(id===null?e.acknowledgment===null:e.acknowledgment?.id===id);
  if(result.phase==='consumed_readback_consistent_evidence_pending')need(id!==null&&e.profile?.id===id&&e.family?.focus?.id===expected.owner&&typeof e.union?.id==='string'&&/^union-[1-9][0-9]{0,29}$/.test(e.union.id));
  return e;
 }

@@ -93,10 +93,14 @@ export async function collectDurableFatherRecovery(storage,binding,token,release
  await requireFatherRelease(releaseEnv,binding,approvedRun,storage,'recover'); // unchanged unconditional production barrier
  const snapshot=await storage.transaction(async tx=>{
   const intent=await tx.get('intent');need(intent&&canonical(intent.binding)===canonical(binding)&&['consumed','acknowledged','uncertain'].includes(intent.phase)&&intent.production_enabled===false);
-  return{intent,ledger:await tx.get('evidence-ledger'),receipt:await tx.get('postwrite-receipt')??null};
+  const reservation=await tx.get('postwrite-reservation');
+  // Recovery needs the phase only, not the stored binding or accounting details.
+  const phase=reservation?.phase;
+  const reservationPhase=reservation===undefined?null:phase==='reserved'||phase==='accounted'?phase:'unknown';
+  return{intent,ledger:await tx.get('evidence-ledger'),receipt:await tx.get('postwrite-receipt')??null,reservationPhase};
  });
  need(typeof token==='string'&&/^[A-Za-z0-9._~-]{8,4096}$/.test(token));
- const evidence={schema_version:1,mode:'private_read_only_recovery_evidence',binding:structuredClone(binding),intent:structuredClone(snapshot.intent),ledger:structuredClone(snapshot.ledger??null),receipt:structuredClone(snapshot.receipt),self:null,family:null,profile:null,union:null};
+ const evidence={schema_version:1,mode:'private_read_only_recovery_evidence',binding:structuredClone(binding),intent:structuredClone(snapshot.intent),ledger:structuredClone(snapshot.ledger??null),receipt:structuredClone(snapshot.receipt),reservation_phase:snapshot.reservationPhase,self:null,family:null,profile:null,union:null};
  let complete=false;
  try{
   const self=await fixedRequest('GET','profile?only_ids=true',token);evidence.self=self.value;need(self.value.id===binding.owner);

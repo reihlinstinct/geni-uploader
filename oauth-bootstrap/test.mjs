@@ -1133,3 +1133,36 @@ test('state issuance rejects arbitrary or mixed login return destinations',async
  const e=readyEnv();await assert.rejects(()=>e.OAUTH_STATES.one.fetch(new Request('https://state.invalid/issue',{method:'POST',body:JSON.stringify({subject:'github-login',binding:'a'.repeat(64),payload})})));
  }
 });
+
+test("mobile user agents get display=mobile on the Geni authorize redirect, others unchanged", async () => {
+  const startAs = async (ua) => {
+    const r = await handle(
+      request("/start", {
+        method: "POST",
+        headers: {
+          Origin: origin,
+          Cookie: await session(),
+          ...(ua ? { "User-Agent": ua } : {}),
+        },
+      }),
+      setup(),
+      { verify, fetcher: nofetch },
+    );
+    assert.equal(r.status, 303);
+    return new URL(r.headers.get("location"));
+  };
+  const iphone = await startAs(
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+  );
+  assert.equal(iphone.searchParams.get("display"), "mobile");
+  const android = await startAs(
+    "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+  );
+  assert.equal(android.searchParams.get("display"), "mobile");
+  const desktop = await startAs(
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+  );
+  assert.equal(desktop.searchParams.get("display"), null);
+  const noUa = await startAs(undefined);
+  assert.equal(noUa.searchParams.get("display"), null);
+});

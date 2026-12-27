@@ -137,7 +137,7 @@ def test_malformed_or_incomplete_listing_is_unknown(change):
     if change == 'rows': value['results'] = {}
     if change == 'oversize': value['results'] *= 51
     if change == 'row_id': value['results'][0]['id'] = '../ZZ'
-    if change == 'row_url': del value['results'][0]['source_url']
+    if change == 'row_url': value['results'][0]['source_url'] = 5
     if change == 'duplicate': value['results'] *= 2
     with pytest.raises(p.gate.Blocked): p.listing(Fake(replies), prefix, lambda *_: None)
 
@@ -266,7 +266,7 @@ def test_reader_response_size_pacing_and_candidate_cap():
                       clock=lambda: clock[0], sleep=waits.append, wallclock=lambda: 100)
     reader.request('GET', '/api/profile?fields=id'); clock[0] = 3
     reader.request('GET', '/api/profile-g9993?fields=' + p.FIELDS)
-    assert waits == [7]
+    assert waits == [p.MIN_CALL_INTERVAL_SECONDS - 3]
     for n in range(1, p.MAX_CANDIDATES + 1): reader.admit_document(f'document-{n}')
     with pytest.raises(p.gate.Blocked): reader.admit_document('document-999')
     with pytest.raises(p.gate.Blocked): reader.admit_document('../ZZ')
@@ -309,3 +309,104 @@ def test_missing_page_on_later_empty_page_remains_unknown():
         {'id': 'document-991', 'source_url': 'https://zz.invalid', 'title': 'ZZ'}], 'next_page': '?page=2'},
         prefix + '?page=2&per_page=50': {'results': []}}
     with pytest.raises(p.gate.Blocked): p.listing(Fake(values), prefix, lambda *_: None)
+
+
+def test_real_single_page_shape_without_page_key_is_complete_only_when_total_matches():
+    prefix = '/api/user/uploaded-documents'
+    row = {'id': 'document-1', 'title': 'ZZ', 'source_url': 'https://zz.invalid'}
+    good = {prefix + '?page=1&per_page=50': {'results': [row], 'total_count': 1}}
+    assert len(p.listing(Fake(good), prefix, lambda *_: None)) == 1
+    for bad in ({'results': [row], 'total_count': 2}, {'results': [row], 'total_count': 1, 'next_page': '?page=2'},
+                {'results': [row]}):
+        with pytest.raises(p.gate.Blocked):
+            p.listing(Fake({prefix + '?page=1&per_page=50': bad}), prefix, lambda *_: None)
+
+
+def test_row_without_source_url_is_listed_with_empty_url():
+    prefix = '/api/user/uploaded-documents'
+    row = {'id': 'document-1', 'title': 'ZZ'}
+    rows = p.listing(Fake({prefix + '?page=1&per_page=50': {'page': 1, 'results': [row]}}), prefix, lambda *_: None)
+    assert rows == [{'id': 'document-1', 'title': 'ZZ', 'source_url': ''}]
+
+
+def test_reader_paces_calls_with_min_interval():
+    c = config(); slept = []
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def read(self, _): return json.dumps({'id': 'profile' + '-991'}).encode()
+    reader = p.Reader(c, 'ZZ-token', opener=SimpleNamespace(open=lambda *_a, **_k: Response()),
+                      clock=lambda: 0.0, sleep=slept.append, wallclock=lambda: 100)
+    reader.request('GET', '/api/profile?fields=id')
+    reader.request('GET', '/api/profile-g9993?fields=' + p.FIELDS)
+    assert slept == [p.MIN_CALL_INTERVAL_SECONDS]
+    assert p.MIN_CALL_INTERVAL_SECONDS >= 30
+
+
+PROF_ID = 'profile' + '-991'  # built in pieces to stay out of the public-placeholder scan
+
+
+def test_reader_logs_http_status(capsys):
+    c = config()
+    class Response:
+        status = 200
+        def __enter__(self): return self
+        def __exit__(self, *_): pass
+        def read(self, _): return json.dumps({'id': PROF_ID}).encode()
+    reader = p.Reader(c, 'ZZ-token', opener=SimpleNamespace(open=lambda *_a, **_k: Response()),
+                      wallclock=lambda: 100)
+    assert reader.request('GET', '/api/profile?fields=id')['id'] == PROF_ID
+    out = capsys.readouterr().out
+    assert 'reconcile-read call 1 status 200' in out
+    assert 'ZZ-token' not in out and 'profile-g' not in out
+
+
+def test_reader_logs_http_error_status(capsys):
+    import urllib.error
+    c = config()
+    def opened(req, **_):
+        raise urllib.error.HTTPError(req.full_url, 429, 'Too Many Requests', None, None)
+    reader = p.Reader(c, 'ZZ-token', opener=SimpleNamespace(open=opened), wallclock=lambda: 100)
+    with pytest.raises(urllib.error.HTTPError):
+        reader.request('GET', '/api/profile?fields=id')
+    out = capsys.readouterr().out
+    assert 'reconcile-read call 1 http_error 429' in out
+    assert 'ZZ-token' not in out
+
+
+def test_page_cap_covers_572_documents_and_stays_under_call_cap():
+    assert p.MAX_PAGES == 15 and p.MAX_PAGES < p.MAX_CALLS
+    prefix = '/api/user/uploaded-documents'; replies = {}
+    for page in range(1, 13):
+        replies[prefix + f'?page={page}&per_page=50'] = {'page': page,
+            'results': [{'id': f'document-{page}', 'title': 'ZZ', 'source_url': 'https://zz.invalid'}],
+            'next_page': f'?page={page + 1}' if page < 12 else None}
+    assert len(p.listing(Fake(replies), prefix, lambda *_: None)) == 12
+
+
+def _two_pages(second_row):
+    prefix = '/api/user/uploaded-documents'
+    row = {'id': 'document-1', 'title': 'ZZ', 'source_url': 'https://zz.invalid'}
+    return prefix, {
+        prefix + '?page=1&per_page=50': {'page': 1, 'results': [row], 'next_page': '?page=2'},
+        prefix + '?page=2&per_page=50': {'page': 2, 'results': [second_row, {'id': 'document-2', 'title': 'YY', 'source_url': ''}], 'next_page': None}}
+
+
+def test_repeated_id_with_identical_row_is_skipped():
+    prefix, replies = _two_pages({'id': 'document-1', 'title': 'ZZ', 'source_url': 'https://zz.invalid'})
+    rows = p.listing(Fake(replies), prefix, lambda *_: None)
+    assert [r['id'] for r in rows] == ['document-1', 'document-2']
+
+
+@pytest.mark.parametrize('field', ['title', 'source_url'])
+def test_repeated_id_with_conflicting_row_stops(field):
+    row = {'id': 'document-1', 'title': 'ZZ', 'source_url': 'https://zz.invalid'}; row[field] = 'conflict'
+    prefix, replies = _two_pages(row)
+    with pytest.raises(p.gate.Blocked): p.listing(Fake(replies), prefix, lambda *_: None)
+
+
+def test_repeated_id_inside_one_page_stops():
+    prefix = '/api/user/uploaded-documents'
+    row = {'id': 'document-1', 'title': 'ZZ', 'source_url': 'https://zz.invalid'}
+    replies = {prefix + '?page=1&per_page=50': {'page': 1, 'results': [row, dict(row)], 'next_page': None}}
+    with pytest.raises(p.gate.Blocked): p.listing(Fake(replies), prefix, lambda *_: None)

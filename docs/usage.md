@@ -332,6 +332,18 @@ not supported by the documented API surface reviewed: enter them manually and
 keep the item incomplete until verified. Photo Event and burial-profile edits
 remain manual. An attachment/tag is not a fact citation.
 
+Two offline helpers prepare citation work without any write. Run
+`python src/geni_uploader/client/citation_manifest.py validate --manifest <file>`
+to check a citation manifest (schema v1: per item a stable id, expected profile
+and document GUIDs, a fixed English fact label, the exact current fact text,
+the citation Value and Note, and a status of planned, verified or incomplete).
+Then `python src/geni_uploader/client/citation_plan.py --manifest <file>
+--observations <dir>` classifies each item from an operator-supplied
+observation as ready, stopped:<reason> or mismatch. A ready result is a
+diagnostic only: it never writes, and a citation is verified only through
+read-back. Both tools are offline and reject unknown fields and malformed
+content with fixed messages. See docs/citation-ui-checker-design.md.
+
 The workflow now pins the reviewed metadata-capable image and explicitly enables
 its readiness flag. Without that flag, metadata modes still refuse to run.
 Run `details-plan` first: it reads source/profile identities and metadata without
@@ -340,3 +352,10 @@ writes. Inspect the private plan result before considering `details-repair` with
 Only the user triggers the service workflow from the personal account `reihl`.
 No production run has been verified for this feature. The private Actions quota may block execution until
 1 November; no paid workaround is configured.
+
+### Unknown source create
+
+`--resolve-intent-override SHA256` is a separate, protected, one-shot operator
+option; see [source intent override](source-intent-override.md) for scope,
+audit rules, and the required duplicate check. It is not a retry flag for a
+normal RUN and does not treat a listing miss as proof of absence.

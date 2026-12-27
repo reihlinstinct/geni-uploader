@@ -12,6 +12,43 @@ ID and fixed confirmation. All source identifiers remain in a separate
 private environment secret. The existing pinned container is reused; no new
 Geni client or token leaves GitHub.
 
+## Checking GitHub's native approval flow without an upload
+
+Use the separate `Geni approval flow probe (no package)` workflow. Its
+`source-approval-probe-only` concurrency group is independent of the
+`geni-upload` group used by the production PLAN and RUN workflows. It does
+not take a package identifier, PLAN run ID, or any credential-related input.
+
+Before enabling this probe, the repository administrator must provision and
+read back the dedicated `source-approval-probe` environment: only `master`,
+normal human review by `reihl`, self-review prevented, admin bypass disabled,
+and no environment secrets or variables. Do not change `father-create` or
+any production settings. GitHub can otherwise create an unprotected missing
+environment automatically. Keep the repository variable
+`SOURCE_APPROVAL_PROBE_READY_SHA` unset until that readback is complete, then
+set it to the exact reviewed current `master` SHA for this test. If the value
+is absent or mismatched the deployment job is skipped. Check the dedicated
+environment again immediately before dispatch, and clear the variable after
+the test. This variable is an operator attestation, not an API policy check.
+
+From the authorized repository owner account, dispatch a first-attempt run
+on `master` with that same SHA as `executor_sha` and `CHECK_GATE_ONLY` as
+`confirm`. Look for the `Approval flow probe (no upload)` job waiting for
+human review in the dedicated environment. If approved, the job prints one
+fixed line; it has no secret reference, package, checkout, container, or
+network command. Stop and investigate if it is skipped or starts without
+waiting. A waiting run proves that a native approval can be queued on this
+isolated probe. It does not prove `father-create` itself, package custody,
+Geni access, or upload success.
+
+An HTTP 403 at GitHub dispatch does not mean Geni refused an upload. Record the
+HTTP status, provider request ID if available, and a safe description of the
+provider error. Check for a run before retrying after any ambiguous result.
+Use the normal owner dispatch form or verified repository Actions-write
+authority; do not change reviewers, branch rules, presets, or credentials to
+make a diagnostic pass. A real package still needs its own bound PLAN and
+its own first-attempt upload approval.
+
 ## Immutable package
 
 Private JSON fields: schema, private_repo_url, private_ref, private_expect_sha,
@@ -63,7 +100,7 @@ owner authority and the human deployment approval.
 SOURCE_EXECUTOR_SHA and SOURCE_CONFIG_SHA256 bind exact code/package.
 SOURCE_MODE is plan or run; SOURCE_CONFIRM is PLAN_SOURCES or UPLOAD_SOURCES.
 SOURCE_PLAN_RUN_ID is empty for plan and the reviewed prior plan ID for run.
-SOURCE_PACKAGE_JSON comes from PROTECTED_SOURCE_PACKAGE_JSON. SOURCE_TREE_PAT
+SOURCE_PACKAGE_JSON comes from PROTECTED_SOURCE_PACKAGE_JSON_V2. SOURCE_TREE_PAT
 and GENI_ACCESS_TOKEN fill temporary read-only token mounts. SOURCE_TEMP is a
 new absolute runner directory. GITHUB_TOKEN reads only current/prior run and
 environment protection metadata. Workflow-provided GITHUB_REPOSITORY,
@@ -72,7 +109,7 @@ GITHUB_RUN_ATTEMPT, GITHUB_SHA and GITHUB_RUN_ID are independently checked.
 
 ## Secret custody and runtime setup gate
 
-Before any dispatch, the operator must verify PROTECTED_SOURCE_PACKAGE_JSON,
+Before any dispatch, the operator must verify PROTECTED_SOURCE_PACKAGE_JSON_V2,
 FAMILY_TREE_PAT and GENI_ACCESS_TOKEN exist in father-create environment
 secrets, not rely on repository-level fallback. GitHub expressions do not
 expose a secret's scope, so this is an explicit pre-dispatch setup check,
@@ -231,3 +268,120 @@ therefore does not prove a custody-only policy; it means only that the required
 reviewed policy did not match. The final custody and live owner check still runs
 only after every readiness subgate passes. No reconnect, retry or bypass follows
 from a failed marker.
+
+The package secret is named PROTECTED_SOURCE_PACKAGE_JSON_V2. The earlier name may exist as a stale environment secret in father-create, which would override the repository value with different content and fail the digest check before any source access. A fresh name has no environment copy to shadow it.
+
+### Optional PLAN-only SSH checkout
+
+If private package HTTPS authentication fails, an operator may stage
+`FAMILY_TREE_PLAN_SSH_KEY` as a temporary repository Actions secret containing a
+new read-only deploy key for the exact package repository. The secret is mapped
+only to the read-only preparation job as `SOURCE_PLAN_SSH_KEY`. Do not use the
+key for RUN or change any
+approval setting. Run one newly approved PLAN on the reviewed master executor.
+When the run finishes or is stopped, revoke the deploy key, delete the temporary
+Actions secret, and verify both removals. Do not retry automatically or use the
+old HTTPS route if an explicitly configured SSH checkout fails.
+
+The workflow fetches only the configured branch over SSH to GitHub with its
+pinned Ed25519 host key. The runner sets its own `GIT_SSH_COMMAND` with strict
+host verification, without inheriting one from the environment. It checks the fetched commit against
+`private_expect_sha`. It removes the SSH key after the fetch and passes only the
+manifest directory's regular Git blobs to the unchanged pinned client, using a
+read-only mount and a fixed `plan` command. The temporary checkout is removed;
+the installed SSH key is never mounted to the image and source output stays
+encrypted. The SSH path stops if a repository-root `geni-upload-state.json`
+exists, rather than skipping a client state file. When the optional secret is
+absent, the existing HTTPS PLAN remains unchanged. RUN has no SSH mapping and
+continues to require its existing HTTPS configuration and native approval.
+
+### Protected PLAN pacing
+
+The separate live owner lookup is not tracked by the container's per-process
+limiter. Before launching the client for a protected PLAN, wait 60 seconds after
+owner binding. The recovered SSH path also enforces a 35-second floor between
+live client requests even if rate headers lower the client's adaptive interval. A
+longer server interval or cooldown wins. The older HTTPS fallback keeps the
+client's original adaptive spacing after the same initial gap. No identity,
+listing or package check is skipped; hitting HTTP 429 still stops without an
+automatic retry. If the job cannot complete within its existing timeout, no
+partial report qualifies. Protected RUN is not paced differently by this change.
+
+### Isolated PLAN slot
+
+Set `isolated_plan` for an authorized PLAN using the isolated package and its
+separate read-only private-repository credential. The executor still verifies
+that the canonical package matches the supplied digest before any Geni request.
+The PLAN caller selects secret names before looking up values, so an empty
+isolated slot cannot fall back to the defaults. Missing isolated setup stops
+before starting the source executor. No credential or package value belongs in
+workflow inputs, code or logs. No isolated selector is accepted by RUN, and the
+existing RUN package mapping and protected approval environment are unchanged.
+A successful isolated PLAN does not stage or authorize any RUN.
+
+### Separate strict package slot
+
+The default route and isolated PLAN-only route retain their bindings before
+strict activation. Setting a strict image pin stops legacy schema-1 execution
+through this workflow, even if the configured pin is unusable. The
+optional `separate_package` input is mutually exclusive with `isolated_plan` and
+requires the strict schema and an independently qualified strict image pin. An
+unset pin stops both PLAN and RUN. Neither the package nor the dispatch input
+can supply the image reference or choose the legacy image for this slot.
+
+`SOURCE_SEPARATE_PACKAGE` is set by the reviewed workflow from that Boolean
+input, not by the package. The runner accepts only `true` and `false`; `false`
+is the default. It rejects a separate slot without the strict package and the
+scoped HTTPS read credential.
+
+The separate RUN secret names (`SEPARATE_SOURCE_RUN_PACKAGE_JSON`,
+`SEPARATE_SOURCE_RUN_TREE_PAT`) are deliberately not passed through the reusable
+workflow by this change: the `workflow_call` secrets block declares only the
+four legacy secrets `PRIMARY_SOURCE_TOKEN`, `PRIMARY_SOURCE_BUNDLE`,
+`PROTECTED_SOURCE_PACKAGE_JSON_V2` and `FAMILY_TREE_PAT`, and the caller passes
+neither separate RUN name. With `separate_package` set, the RUN slot therefore
+resolves empty and the run stops before any Geni request. That is a deliberate
+fail-closed hold, not an oversight in the selection logic; wiring the two names
+through the `workflow_call` block and the caller is a separate activation step.
+
+PLAN reads the approved package and the scoped HTTPS read credential from the
+separate PLAN bindings. RUN reads its separate package and credential only in
+`father-create`; the caller does not pass separate RUN secrets. Provision only
+under existing authorization, with the same canonical package in both slots
+and no repository-scope copies of the RUN names. Do not dispatch against an
+empty, mismatched, or ambiguous binding. The slot marker, exact digest and
+executor are included in the run name, so a legacy/isolated PLAN result cannot
+be substituted for a separate PLAN. The existing mandatory deployment review,
+expiry, one-use gate, fixed confirmations and encrypted outputs still apply.
+
+## One-target identity receipt (GET only)
+
+The separate `one-target-identity-read.yml` workflow can discover the served
+internal node for one independently pinned GUID and name. It first checks the
+existing app's attested owner, then makes only the field-limited profile GET.
+It never reads tagged documents, relatives, or account-wide listings. It never
+refreshes a credential, clears a journal, or authorizes uploads.
+
+Use a dedicated `ONE_TARGET_READ_CONFIG_JSON` only inside the existing
+`secondary-readonly-evidence` protection, with no repository-scope copy. The
+closed JSON contains `schema` (1), `owner_id`, `target_guid`, `target_name`,
+`source_sha256` for the approved source, `recipient` (only the specifically
+approved user-controlled age public recipient) and `expires_at` (Unix epoch
+within the next hour). Use the existing attested app credential in place.
+Do not touch shared package slots or change the native review gate. Remove the
+one-use configuration after the run, not while it is awaiting approval.
+
+Maintainer stages a first-attempt `master` dispatch with only the reviewed
+executor SHA, the canonical private configuration SHA-256 (key-sorted UTF-8,
+compact separators), and `READ_ONLY_ONE_TARGET_IDENTITY`. The existing sole
+reviewer authorizes the exact run. `ONE_TARGET_READ_EXECUTOR_SHA`,
+`ONE_TARGET_READ_CONFIG_SHA256`, and `ONE_TARGET_READ_CONFIRM` come only from
+the validated dispatch. `ONE_TARGET_READ_OUTPUT_DIR` is the runner scratch
+path for ciphertext. The workflow refuses to start the Geni read if sealing
+its preflight evidence fails.
+
+Only the short-lived encrypted result contains served ID, GUID, a match Boolean,
+explicit Boolean `is_alive`, and run/config/source bindings. The public log
+contains only fixed execution status; do not publish decrypted evidence. The
+receipt is identity evidence for private review, not proof of duplicate coverage
+or a write authorization. Access denial and throttling stop without retries.
