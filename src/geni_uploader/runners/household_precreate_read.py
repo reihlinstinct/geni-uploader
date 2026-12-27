@@ -21,8 +21,9 @@ def config(value):
             and value['schema'] in (1, 2))
     multi = value['schema'] == 2
     exact(value, ('schema', 'owner', 'expect_name', 'recipient', 'expires_at', 'profiles', 'unions')
-          + (('max_gets',) if multi else ()))
-    base = {k: v for k, v in value.items() if k not in ('profiles', 'unions', 'max_gets')}
+          + (('max_gets',) if multi else ())
+          + (('family_profiles',) if multi and 'family_profiles' in value else ()))
+    base = {k: v for k, v in value.items() if k not in ('profiles', 'unions', 'max_gets', 'family_profiles')}
     base['schema'] = 1  # shared identity/expiry/encryption validation uses schema 1
     snapshot.config(dict(base, limits=copy.deepcopy(snapshot.LIMITS)))
     for key, kind in (('profiles', 'profile'), ('unions', 'union')):
@@ -36,6 +37,11 @@ def config(value):
     require(value['profiles'][0] == value['owner'])
     if multi:
         require(type(value['max_gets']) is int and 1 <= value['max_gets'] <= HARD_GET_CEILING)
+    if 'family_profiles' in value:
+        focuses = value['family_profiles']
+        require(multi and type(focuses) is list and 1 <= len(focuses) <= len(value['profiles'])
+                and all(type(node) is str for node in focuses))
+        require(len(set(focuses)) == len(focuses) and set(focuses) <= set(value['profiles']))
     planned = routes(value)
     require(len(planned) <= (value['max_gets'] if multi else 6)
             and len(planned) <= HARD_GET_CEILING
@@ -48,7 +54,8 @@ def routes(c):
             for t in ('profile', c['owner'])] + [item for t in c['profiles'] for item in (
                 *([('/api/' + t + '?fields=' + FIELDS + '&only_ids=true', 'candidate', t)]
                   if t != c['owner'] else []),
-                ('/api/' + t + '/immediate-family?only_ids=true', 'family', t))] + [
+                *([('/api/' + t + '/immediate-family?only_ids=true', 'family', t)]
+                  if t in c.get('family_profiles', c['profiles']) else []))] + [
                 ('/api/' + t + '?fields=id,partners,children,status&only_ids=true', 'union', t)
                 for t in c['unions']]
 

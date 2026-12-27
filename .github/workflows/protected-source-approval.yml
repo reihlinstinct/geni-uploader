@@ -1,13 +1,24 @@
 name: Geni protected - source approval
-run-name: 'protected-sources:${{ inputs.mode }}:${{ inputs.config_sha256 }}:${{ inputs.executor_sha }}:${{ inputs.plan_run_id }}'
+run-name: >-
+  protected-sources:${{ inputs.mode }}:${{ inputs.config_sha256 }}:${{ inputs.executor_sha }}:${{ inputs.plan_run_id }}${{ inputs.separate_package && ':separate' || '' }}
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: Separate plan or upload; each needs human deployment approval
+        description: Preparation or upload; only upload needs human deployment approval
         required: true
         type: choice
         options: [plan, run]
+      separate_package:
+        description: Use the separate strict package and credential slots for PLAN and RUN
+        required: false
+        default: false
+        type: boolean
+      isolated_plan:
+        description: Use the isolated private package and read-only credential slots for PLAN only
+        required: false
+        default: false
+        type: boolean
       executor_sha:
         description: Exact reviewed executor commit matching master
         required: true
@@ -31,61 +42,33 @@ concurrency:
   group: geni-upload
   cancel-in-progress: false
 jobs:
-  source:
-    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && ((inputs.mode == 'plan' && inputs.confirm == 'PLAN_SOURCES' && inputs.plan_run_id == '') || (inputs.mode == 'run' && inputs.confirm == 'UPLOAD_SOURCES' && inputs.plan_run_id != '')) }}
-    environment: father-create
-    runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - name: Install reviewed age release
-        env:
-          AGE_VERSION: v1.3.2
-          AGE_SHA256: cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
-        run: |
-          set -euo pipefail
-          curl -fsSL "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz" -o "$RUNNER_TEMP/age.tgz"
-          echo "${AGE_SHA256}  $RUNNER_TEMP/age.tgz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/age.tgz" -C "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/age" >> "$GITHUB_PATH"
-      - name: Custody preflight (storage-only credentials never upload)
-        if: ${{ inputs.mode == 'run' }}
-        env:
-          GENI_OAUTH_REFRESH_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
-          GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
-        run: |
-          set +x
-          PYTHONPATH=src python3 -m geni_uploader.runners.custody_preflight
-
-      - name: Exact reviewed protected source operation
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          SOURCE_MODE: ${{ inputs.mode }}
-          SOURCE_EXECUTOR_SHA: ${{ inputs.executor_sha }}
-          SOURCE_CONFIG_SHA256: ${{ inputs.config_sha256 }}
-          SOURCE_PLAN_RUN_ID: ${{ inputs.plan_run_id }}
-          SOURCE_CONFIRM: ${{ inputs.confirm }}
-          SOURCE_PACKAGE_JSON: ${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON }}
-          SOURCE_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
-          GENI_ACCESS_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
-          SOURCE_TEMP: ${{ runner.temp }}/protected-source
-        run: |
-          set +x
-          umask 077
-          PYTHONPATH=src python3 -m geni_uploader.runners.protected_source_approval
-      - name: Preserve encrypted source evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: protected-source-evidence
-          path: ${{ runner.temp }}/protected-source/encrypted/*.age
-          if-no-files-found: ignore
-          retention-days: 1
-      - name: Remove temporary plaintext
-        if: always()
-        run: |
-          rm -f -- "$RUNNER_TEMP/protected-source/raw.log" "$RUNNER_TEMP/protected-source/tree-token" "$RUNNER_TEMP/protected-source/geni-token"
-          rm -rf -- "$RUNNER_TEMP/protected-source/plan"
+  upload:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.mode == 'run' && !inputs.isolated_plan && inputs.confirm == 'UPLOAD_SOURCES' && inputs.plan_run_id != '' }}
+    uses: ./.github/workflows/protected-source-executor.yml
+    with:
+      mode: ${{ inputs.mode }}
+      separate_package: ${{ inputs.separate_package }}
+      executor_sha: ${{ inputs.executor_sha }}
+      config_sha256: ${{ inputs.config_sha256 }}
+      plan_run_id: ${{ inputs.plan_run_id }}
+      confirm: ${{ inputs.confirm }}
+    secrets:
+      PRIMARY_SOURCE_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
+      PRIMARY_SOURCE_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
+      PROTECTED_SOURCE_PACKAGE_JSON_V2: ${{ secrets.PROTECTED_SOURCE_PACKAGE_JSON_V2 }}
+      FAMILY_TREE_PAT: ${{ secrets.FAMILY_TREE_PAT }}
+  plan:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.sha == inputs.executor_sha && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 && inputs.mode == 'plan' && !(inputs.separate_package && inputs.isolated_plan) && inputs.confirm == 'PLAN_SOURCES' && inputs.plan_run_id == '' }}
+    uses: ./.github/workflows/source-plan-executor.yml
+    with:
+      isolated_plan: ${{ inputs.isolated_plan }}
+      separate_package: ${{ inputs.separate_package }}
+      executor_sha: ${{ inputs.executor_sha }}
+      config_sha256: ${{ inputs.config_sha256 }}
+    secrets:
+      PRIMARY_SOURCE_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
+      PRIMARY_SOURCE_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
+      # Select the secret name before lookup; an empty isolated slot never falls back.
+      SOURCE_PLAN_PACKAGE_JSON: ${{ secrets[inputs.separate_package && 'SEPARATE_SOURCE_PLAN_PACKAGE_JSON' || inputs.isolated_plan && 'ISOLATED_SOURCE_PLAN_PACKAGE_JSON' || 'SOURCE_PLAN_PACKAGE_JSON'] }}
+      FAMILY_TREE_PAT: ${{ secrets[inputs.separate_package && 'SEPARATE_SOURCE_PLAN_TREE_PAT' || inputs.isolated_plan && 'ISOLATED_SOURCE_PLAN_TREE_PAT' || 'FAMILY_TREE_PAT'] }}
+      FAMILY_TREE_PLAN_SSH_KEY: ${{ !inputs.separate_package && secrets[inputs.isolated_plan && 'ISOLATED_SOURCE_PLAN_SSH_KEY' || 'FAMILY_TREE_PLAN_SSH_KEY'] || '' }}

@@ -162,6 +162,6 @@ def test_checkpoint_commit_uses_local_identity():
 def test_released_metadata_image_is_pinned_with_explicit_readiness():
     from pathlib import Path
     text = (Path(__file__).resolve().parents[1] / ".github/workflows/geni-upload.yml").read_text()
-    assert "sha256:2fa466f87e549d03a0a3e406047e3c733d1efdb582956c066b9530576c96c254" in text
+    assert "ghcr.io/reihlinstinct/geni-uploader@sha256:d60157c57eb3e957bcbcc3f0ebeae0c8eb3fbb813728c6c5e5dade0b5d8479fb" in text
     assert 'SOURCE_DETAILS_IMAGE_READY: "yes"' in text
     assert '${SOURCE_DETAILS_IMAGE_READY:-no}' in text

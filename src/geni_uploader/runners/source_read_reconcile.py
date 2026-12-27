@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -14,9 +15,10 @@ import geni_uploader.runners.protected_source_approval as gate
 WORKFLOW = '.github/workflows/source-read-reconcile.yml'
 FIELDS = 'id,guid,name,display_name'
 DOC_FIELDS = 'id,title,source_url,description,tags,url'
-MAX_PAGES = 5
+MAX_PAGES = 15
 MAX_CANDIDATES = 10
 MAX_CALLS = 25
+MIN_CALL_INTERVAL_SECONDS = 30
 
 
 def config(raw, digest, clock):
@@ -75,7 +77,7 @@ class Reader:
     def __init__(self, c, token, *, opener=None, clock=time.monotonic, sleep=time.sleep, wallclock=time.time):
         self.c, self.token = c, token
         self.clock, self.sleep, self.wallclock = clock, sleep, wallclock
-        self.seen = set(); self.candidates = set(); self.last = None
+        self.seen = set(); self.candidates = set(); self.last = None; self.calls = 0
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self, *_args):
                 raise gate.Blocked()
@@ -95,15 +97,22 @@ class Reader:
                      and self.wallclock() < self.c['expires_at'])
         self.seen.add(path)
         if self.last is not None:
-            self.sleep(max(0, 10 - (self.clock() - self.last)))
+            self.sleep(max(0, MIN_CALL_INTERVAL_SECONDS - (self.clock() - self.last)))
         gate.require(self.wallclock() < self.c['expires_at'])
         self.last = self.clock()
         request = urllib.request.Request('https://www.geni.com' + path,
                                         headers={'Authorization': 'Bearer ' + self.token}, method='GET')
-        with self.opener.open(request, timeout=30) as r:
-            raw = r.read(2_000_001)
-            gate.require(len(raw) <= 2_000_000)
-            return json.loads(raw)
+        self.calls += 1
+        call = self.calls
+        try:
+            with self.opener.open(request, timeout=30) as r:
+                raw = r.read(2_000_001)
+                gate.require(len(raw) <= 2_000_000)
+                print('reconcile-read call', call, 'status', getattr(r, 'status', 'unknown'), flush=True)
+                return json.loads(raw)
+        except urllib.error.HTTPError as e:
+            print('reconcile-read call', call, 'http_error', e.code, flush=True)
+            raise
 
     def admit_document(self, oid):
         gate.require(type(oid) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', oid)
@@ -121,21 +130,35 @@ def single(value):
 
 
 def listing(reader, prefix, capture):
-    rows = []; ids = set()
+    rows = []; ids = {}; first_page = {}
     for page in range(1, MAX_PAGES + 1):
         route = prefix + '?page=' + str(page) + '&per_page=50'
         value = reader.request('GET', route); capture(route, value)
         if page == 1 and type(value) is dict and set(value) == {'results'} and value['results'] == []:
             return []
+        # Geni's real single-page reply is only {'results', 'total_count'} (no 'page').
+        # Accept that shape for page 1 alone when total_count shows the list is complete.
+        single_page = (page == 1 and type(value) is dict and 'page' not in value
+                       and set(value) == {'results', 'total_count'} and type(value['results']) is list
+                       and type(value['total_count']) is int and value['total_count'] == len(value['results']) < 50)
         gate.require(type(value) is dict and 'error' not in value
                      and type(value.get('results')) is list and len(value['results']) <= 50
-                     and type(value.get('page')) is int and value['page'] == page)
+                     and (single_page or (type(value.get('page')) is int and value['page'] == page)))
         for row in value['results']:
+            # Geni omits source_url on documents that have none; treat it as empty, never as a match.
+            if type(row) is dict and 'source_url' not in row:
+                row = dict(row, source_url='')
             gate.require(type(row) is dict and 'error' not in row
                          and type(row.get('id')) is str and re.fullmatch(r'document-[1-9][0-9]{0,29}', row['id'])
-                         and type(row.get('title')) is str and type(row.get('source_url')) is str
-                         and row['id'] not in ids)
-            ids.add(row['id']); rows.append(row)
+                         and type(row.get('title')) is str and type(row.get('source_url')) is str)
+            if row['id'] in ids:
+                # Pagination shifts while documents are uploaded, so an id can repeat on a later page.
+                # Identical data is skipped; conflicting data for the same id never is.
+                seen = ids[row['id']]
+                gate.require(first_page[row['id']] != page)  # a repeat inside one page is never pagination drift
+                gate.require(seen['title'] == row['title'] and seen['source_url'] == row['source_url'])
+                continue
+            ids[row['id']] = row; first_page[row['id']] = page; rows.append(row)
         nxt = value.get('next_page'); other = value.get('next')
         gate.require(other is None or other == nxt)
         if nxt is None or nxt == '':
@@ -209,11 +232,15 @@ def encrypt(recipient, value, path):
 
 def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt):
     envelope(env, get)
+    print('source-reconcile: envelope:pass')
     c = config(env['RECONCILE_CONFIG_JSON'], env['RECONCILE_CONFIG_SHA256'], clock)
+    print('source-reconcile: config:pass')
     temp = Path(env['RECONCILE_OUTPUT_DIR'])
     gate.require(temp.is_absolute() and not temp.exists())
     temp.mkdir(mode=0o700)
+    print('source-reconcile: output-dir:pass')
     seal(c['recipient'], {'preflight': True}, temp / 'preflight.age')
+    print('source-reconcile: preflight-seal:pass')
     report = {'phase': 'UNKNOWN', 'responses': [], 'sources': [], 'recreate_allowed': False,
               'journal_changes': False, 'writes': 0}
     try:
@@ -234,8 +261,8 @@ def main():
         execute(env, lambda path: gate.github_get(env['GITHUB_TOKEN'], path))
         print('source read complete; inspect encrypted evidence; no journal changes')
         return 0
-    except Exception:  # noqa: BLE001 - fixed output only
-        print('source read stopped; outcome UNKNOWN; no retry or journal changes')
+    except Exception as e:  # noqa: BLE001 - fixed output only
+        print('source read stopped; outcome UNKNOWN; no retry or journal changes; diagnostic:', type(e).__name__)
         return 1
 
 

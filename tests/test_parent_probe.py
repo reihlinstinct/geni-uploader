@@ -123,7 +123,7 @@ def test_http_stop_no_retry_no_error_leak(code):
     assert len(opener.requests) == 1 and 'ZZ' not in str(error.value)
 
 
-@pytest.mark.parametrize('raw', [b'notjson', b'[]', b'{"error":"ZZprivate"}', b'x'*(p.LIMIT+1)])
+@pytest.mark.parametrize('raw', [b'notjson', b'[]', b'null', b'x'*(p.LIMIT+1)])
 def test_bad_or_large_response_blocked(raw):
     client = p.ReadOnly('ZZsentinelToken')
     client.opener = Opener(raw)
@@ -268,3 +268,53 @@ def test_readonly_unknown_optin_never_allows_invalid_explicit_flags(flag):
     client = Client()
     client.responses['profile'] = {**PROFILE, 'merge_pending': flag}
     with pytest.raises(Blocked): p.collect(C, client, allow_unknown_merge=True)
+
+
+@pytest.mark.parametrize('code', [400, 401, 403, 404, 429, 500, 502])
+def test_http_status_is_response_error_class(code):
+    # The server answered: class validation_response_error, not transport.
+    from geni_uploader.workflow.secondary_probe import failure_class
+    client = p.ReadOnly('ZZsentinelToken')
+    client.opener = Opener(error=urllib.error.HTTPError('ZZurl', code, 'ZZprivate', {}, None))
+    with pytest.raises(Blocked) as error: client.get('profile')
+    assert str(error.value) == 'validation:response_error'
+    assert failure_class(error.value) == 'validation_response_error'
+    assert 'ZZ' not in str(error.value)
+
+
+def test_refused_redirect_is_response_error_class():
+    from geni_uploader.workflow.secondary_probe import failure_class
+    with pytest.raises(Blocked) as error:
+        p.NoRedirect().redirect_request(None, None, 302, 'ZZ', {}, 'https://ZZ.invalid')
+    assert str(error.value) == 'validation:response_error'
+    assert failure_class(error.value) == 'validation_response_error'
+    assert 'ZZ' not in str(error.value)
+
+
+def test_unreachable_host_stays_transport_class():
+    # No answer from the server at all: still transport, with no detail leak.
+    from geni_uploader.workflow.secondary_probe import failure_class
+    client = p.ReadOnly('ZZsentinelToken')
+    client.opener = Opener(error=urllib.error.URLError('ZZprivate'))
+    with pytest.raises(Blocked) as error: client.get('profile')
+    assert str(error.value) == 'probe stopped; request or response unavailable'
+    assert failure_class(error.value) == 'transport'
+    assert 'ZZ' not in str(error.value)
+
+
+@pytest.mark.parametrize(('status', 'body'), [
+    (200, b'{"error":"ZZproviderSentinel"}'),
+    (202, b'{"message":"ZZproviderSentinel"}'),
+])
+def test_returned_http_response_is_response_error_class(monkeypatch, status, body):
+    from geni_uploader.workflow.secondary_probe import failure_class
+    client = p.ReadOnly('ZZsentinelToken')
+    monkeypatch.setattr(Response, 'status', status)
+    opener = Opener(body)
+    client.opener = opener
+    with pytest.raises(Blocked) as error:
+        client.get('profile')
+    assert str(error.value) == 'validation:response_error'
+    assert failure_class(error.value) == 'validation_response_error'
+    assert 'ZZproviderSentinel' not in repr(error.value)
+    assert len(opener.requests) == client.calls == 1

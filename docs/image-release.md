@@ -75,12 +75,29 @@ After the push, `publish-image.yml` runs `tools/image_descriptor.py`:
 The next `IMAGE` pin PR commits that exact descriptor. The strict CLI then also checks
 the pin. `tests/test_image_descriptor.py` covers each refusal and the workflow step.
 
-## Limits
+## Qualified release (#872)
 
-- **No descriptor is committed for the currently pinned digest.** That image predates
-  the emitting step, so the full check doesn't run against the live pin yet. Only the
-  routing half does. Committing a descriptor and running the strict check in CI comes
-  with the next pin PR and needs a published image first.
+The committed descriptor is `docs/image-release.json`. The `IMAGE` pin lives in
+`.github/workflows/geni-upload.yml` and the fixed protected executor, both checked
+for equality; the real-repository regression in
+`tests/test_image_provenance.py` now runs the strict check, including revision
+availability. CI must fetch enough git history to resolve the descriptor revision.
+
+[Publish run 45400095411](https://github.com/reihlinstinct/geni-uploader/actions/runs/45400095411)
+built reviewed engine `5dab7d2ffec431f5b1ac01f5436a8996b5c1782e`, verified all
+14 Dockerfile COPY destinations inside the image, audited history, pushed the
+immutable digest and emitted the exact descriptor committed here. An independent
+registry read verified the manifest digest, config and COPY-bearing layer blob
+hashes, all 14 baked file hashes, and the entrypoint. Both baked uploader paths
+contain the reviewed no-redirect transport from #866. No Geni token was used. The exact entrypoint hash happens to contain a phone-shaped
+digit substring; its single line-anchored scanner baseline entry is a verified
+cryptographic-hash false positive, not personal data.
+
+Changing baked sources requires a new qualified image and exact descriptor before
+strict provenance passes. This pin does not approve a live upload, repair a
+custody-only OAuth bundle, or bypass protected deployment review.
+
+## Limits
 - Verifying the digest itself, meaning that the registry serves those bytes under that
   digest, needs registry access and stays out of offline CI. The emitting step trusts
   the digest Docker reports right after its own push.

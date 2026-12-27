@@ -22,8 +22,12 @@ export async function createPrivateRunJournal(env){
   need(!closed);const snapshot=structuredClone(event);
   queue=queue.then(async()=>{
    need(snapshot&&Object.getPrototypeOf(snapshot)===Object.prototype&&Object.keys(snapshot).sort().join(',')==='receipt,stage');
-   need(['approval','pre_write','readback','execute_attempt','completion_attempt','stopped','completed'].includes(snapshot.stage));
+   need(['approval','pre_write','readback','execute_attempt','execute_acknowledged','completion_attempt','stopped','completed'].includes(snapshot.stage));
    const receipt=snapshot.receipt;need(receipt&&Object.getPrototypeOf(receipt)===Object.prototype);
+   if(snapshot.stage==='execute_acknowledged'){
+    need(Object.keys(receipt).join(',')==='created_id'&&typeof receipt.created_id==='string'
+      &&/^profile-[1-9][0-9]{0,29}$/.test(receipt.created_id));
+   }
    for(const [k,v]of Object.entries(receipt))need(['blob','tree','commit','ref_update_attempted','execute_attempted','intent_verified','created_id','retry_allowed'].includes(k)&&(v===null||typeof v==='boolean'||(typeof v==='string'&&(/^[a-f0-9]{40}$/.test(v)||/^profile-[1-9][0-9]{0,29}$/.test(v)))));
    const value={sequence:++sequence,previous,run_id:p.run,config_sha256:p.config_sha256,event:snapshot},raw=JSON.stringify(value);need(Buffer.byteLength(raw)<=4096&&sequence<=100);const entry={...value,sha256:hash(raw)};await f.write(JSON.stringify(entry)+'\n');await f.sync();previous=entry.sha256;
   });return queue;

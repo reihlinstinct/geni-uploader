@@ -54,3 +54,41 @@ Design: accept exactly {"results": []} on page 1 as a terminal empty collection.
 No other keys, later page, nonempty rows, links, error or metadata are admitted
 by this compatibility branch. The normal documented page checks stay unchanged.
 This only advances read-only inspection; it grants no recreation or journal reset.
+
+
+### Separate protected primary duplicate check
+
+The protected primary duplicate workflow defaults `RECONCILE_INCLUDE_FAILURE_STAGE`
+to false. Explicitly enabling it for an approved diagnostic check adds one
+fixed stage label to the encrypted failure artifact only. The label alone
+adds no request or response metrics. The separate, default-off
+`RECONCILE_INCLUDE_ACCOUNT_FAILURE_DETAIL` flag requires the stage flag and
+adds exactly three fields to encrypted failures at `ACCOUNT_LIST`: numeric
+HTTP status if available (otherwise null), a fixed response class, and the
+one-based ordinal of the existing GET attempt (null if not attempted).
+`RECONCILE_INCLUDE_VALIDATION_RULE` is a separate, default-off protected input
+that requires both diagnostic flags. Only an encrypted `ACCOUNT_LIST`
+`LIST_VALIDATION` failure can add `validation_rule`, and only as a fixed
+allowlisted predicate label. Envelope checks report only the first failed
+clause: `ENVELOPE_OBJECT` (not a JSON object), `ENVELOPE_ERROR_KEY` (error key
+present), `ENVELOPE_KEYS` (unrecognized key), or `ENVELOPE_RESULTS_LIST`
+(missing or non-list results). Only when the existing rule option is enabled,
+`ENVELOPE_KEYS` also adds the first unexpected field's shape to encrypted
+`ACCOUNT_LIST` failure evidence: a fixed technical-name token or `other`,
+and one coarse JSON type. Arbitrary field names, values, and nested keys
+are never retained. Diagnostic name recognition does not permit the response.
+The checks and their order are unchanged; this adds no requests.
+`LIST_VALIDATION` means the response was admitted as JSON but the listing
+could not be accepted; it does not mean an HTTP error. Never retain a URL,
+header value, body, IP address, document ID, or raw exception, and never log
+these diagnostic fields. The options do not add requests or change one-day
+retention, GET-only scope, or required GitHub deployment approval. A failed
+check still reports UNKNOWN, never that a source is missing.
+
+The account uploaded-documents listing tolerates only one extra field,
+`previous_page`, as bounded printable ASCII metadata (maximum 2048 characters).
+Its observed shape does not establish its meaning. It is never parsed, used as
+an alias, followed, logged or sealed. If present on any account page, ending
+that listing requires a verified `total_count` matching the rows seen. Forward
+paging still uses the existing validated `next_page` contract and fixed GET
+route. The profile listing and all other unknown keys remain fail-closed.

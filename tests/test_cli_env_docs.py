@@ -18,6 +18,8 @@ ALLOWLIST = ROOT / '.github' / 'docs-vs-code-allowlist.txt'
 # Entry point script -> designated docs that must document its CLI surface.
 ENTRY_POINTS = {
     'src/geni_uploader/client/citation_ui_check.py': ['docs/citation-ui-checker-design.md'],
+    'src/geni_uploader/client/citation_manifest.py': ['docs/citation-ui-checker-design.md'],
+    'src/geni_uploader/client/citation_plan.py': ['docs/citation-ui-checker-design.md'],
     'geni_upload.py': ['docs/usage.md', 'docs/geni-token.md',
                        'docs/API-CLIENT-DESIGN.md', 'docs/guid-resolution.md',
                        'README.md'],
@@ -31,7 +33,9 @@ ENTRY_POINTS = {
     'tools/check_public_placeholders.py': ['docs/synthetic-personas.md'],
     'tools/render_persona_docs.py': ['docs/synthetic-personas.md'],
     'tools/check_private_terms.py': ['docs/synthetic-personas.md'],
+    'tools/private_source_preflight.py': ['docs/private-source-preflight.md'],
     'tools/image_descriptor.py': ['docs/image-release.md'],
+    'tools/strict_image/strict_release.py': ['docs/strict-image-release/README.md'],
     'tools/build_man_pages.py': ['README.md'],
 }
 
@@ -39,6 +43,24 @@ ENTRY_POINTS = {
 ENV_DOCS = {
     'FORBIDDEN_IDENTIFIERS': ['docs/synthetic-personas.md'],
     'FORBIDDEN_IDENTIFIERS_REQUIRED': ['docs/synthetic-personas.md'],
+    **{key: ['docs/primary-union-child-create.md'] for key in (
+        'PRIMARY_UNION_EXISTING_CONFIRM', 'PRIMARY_UNION_CONFIG_JSON',
+        'PRIMARY_UNION_CONFIG_SHA256', 'PRIMARY_UNION_CONFIRM', 'PRIMARY_UNION_DEBUG',
+        'PRIMARY_UNION_EXECUTOR_SHA', 'PRIMARY_UNION_OUTPUT_DIR', 'PRIMARY_UNION_TREE_PAT')},
+    **{key: ['docs/primary-profile-edit.md'] for key in (
+        'PRIMARY_EDIT_CONFIG_JSON', 'PRIMARY_EDIT_CONFIG_SHA256', 'PRIMARY_EDIT_CONFIRM',
+        'PRIMARY_EDIT_DEBUG', 'PRIMARY_EDIT_EXECUTOR_SHA', 'PRIMARY_EDIT_OUTPUT_DIR',
+        'PRIMARY_EDIT_TREE_PAT')},
+    **{key: ['docs/primary-household-create.md'] for key in (
+        'PRIMARY_CREATE_EXISTING_CONFIRM', 'PRIMARY_CREATE_CONFIG_JSON', 'PRIMARY_CREATE_CONFIG_SHA256', 'PRIMARY_CREATE_CONFIRM',
+        'PRIMARY_CREATE_DEBUG', 'PRIMARY_CREATE_EXECUTOR_SHA', 'PRIMARY_CREATE_OUTPUT_DIR',
+        'PRIMARY_CREATE_TREE_PAT')},
+    **{key: ['docs/primary-relative-parent-addition.md'] for key in (
+        'PRIMARY_RELATIVE_PARENT_CONFIG_JSON', 'PRIMARY_RELATIVE_PARENT_CONFIG_SHA256',
+        'PRIMARY_RELATIVE_PARENT_CONFIRM', 'PRIMARY_RELATIVE_PARENT_DEBUG',
+        'PRIMARY_RELATIVE_PARENT_EXECUTOR_SHA', 'PRIMARY_RELATIVE_PARENT_EXISTING_CONFIRM',
+        'PRIMARY_RELATIVE_PARENT_OUTPUT_DIR', 'PRIMARY_RELATIVE_PARENT_TREE_PAT')},
+    'PRIVATE_REPO_URL': ['docs/private-source-preflight.md'],
     'PAIR_CONFIG_JSON': ['docs/parent-pair-batch-protected-workflow.md'],
     'PAIR_CONFIG_SHA256': ['docs/parent-pair-batch-protected-workflow.md'],
     'PAIR_CONFIRM': ['docs/parent-pair-batch-protected-workflow.md'],
@@ -53,7 +75,8 @@ ENV_DOCS = {
     **{key: ['docs/protected-source-approval.md'] for key in (
         'SOURCE_EXECUTOR_SHA', 'SOURCE_CONFIG_SHA256', 'SOURCE_MODE',
         'SOURCE_CONFIRM', 'SOURCE_PACKAGE_JSON', 'SOURCE_PLAN_RUN_ID',
-        'SOURCE_TEMP', 'SOURCE_TREE_PAT')},
+        'SOURCE_TEMP', 'SOURCE_TREE_PAT', 'PRIMARY_SOURCE_TOKEN', 'PRIMARY_SOURCE_BUNDLE',
+        'SOURCE_PLAN_SSH_KEY', 'SOURCE_SEPARATE_PACKAGE', 'GIT_SSH_COMMAND')},
     **{key: ['docs/name-update-dependent-child.md'] for key in (
         'MIXED_CHILD_CONFIG_JSON', 'MIXED_CHILD_CONFIG_SHA256', 'MIXED_CHILD_CONFIRM',
         'MIXED_CHILD_DEBUG', 'MIXED_CHILD_EXECUTOR_SHA', 'MIXED_CHILD_OUTPUT_DIR',
@@ -62,6 +85,12 @@ ENV_DOCS = {
         'UNION_CHILD_CONFIG_JSON', 'UNION_CHILD_CONFIG_SHA256', 'UNION_CHILD_CONFIRM',
         'UNION_CHILD_DEBUG', 'UNION_CHILD_EXECUTOR_SHA', 'UNION_CHILD_OUTPUT_DIR',
         'UNION_CHILD_TREE_PAT')},
+    **{key: ['docs/protected-source-approval.md'] for key in (
+        'ONE_TARGET_READ_CONFIG_JSON', 'ONE_TARGET_READ_CONFIG_SHA256',
+        'ONE_TARGET_READ_EXECUTOR_SHA', 'ONE_TARGET_READ_CONFIRM', 'ONE_TARGET_READ_OUTPUT_DIR')},
+    'RECONCILE_INCLUDE_FAILURE_STAGE': ['docs/source-read-reconcile.md'],
+    'RECONCILE_INCLUDE_ACCOUNT_FAILURE_DETAIL': ['docs/source-read-reconcile.md'],
+    'RECONCILE_INCLUDE_VALIDATION_RULE': ['docs/source-read-reconcile.md'],
     'RELATIVE_MODE': ['docs/protected-profile-name-update.md'],
     **{key: ['docs/protected-relative-siblings.md'] for key in (
         'RELATIVE_CONFIG_JSON', 'RELATIVE_CONFIG_SHA256', 'RELATIVE_EXECUTOR_SHA',
@@ -78,6 +107,11 @@ ENV_DOCS = {
     **{key: ['docs/protected-parent-addition.md'] for key in (
         'PARENT_CONFIG_JSON', 'PARENT_CONFIG_SHA256', 'PARENT_EXECUTOR_SHA',
         'PARENT_CONFIRM', 'PARENT_OUTPUT_DIR', 'PARENT_DEBUG', 'PARENT_TREE_PAT')},
+    **{key: ['docs/relative-parent-addition.md'] for key in (
+        'RELATIVE_PARENT_CONFIG_JSON', 'RELATIVE_PARENT_CONFIG_SHA256',
+        'RELATIVE_PARENT_EXECUTOR_SHA', 'RELATIVE_PARENT_CONFIRM',
+        'RELATIVE_PARENT_OUTPUT_DIR', 'RELATIVE_PARENT_DEBUG',
+        'RELATIVE_PARENT_TREE_PAT')},
     **{key: ['docs/guarded-family-additions.md'] for key in (
         'FAMILY_CONFIG_JSON', 'FAMILY_CONFIG_SHA256', 'FAMILY_EXECUTOR_SHA',
         'FAMILY_CONFIRM', 'FAMILY_OUTPUT_DIR', 'FAMILY_DEBUG')},
@@ -136,6 +170,9 @@ ENV_DOCS = {
     'HOUSEHOLD_CREATE_EXECUTOR_SHA': ['docs/geni-protected-household-create.md'],
     'HOUSEHOLD_CREATE_OUTPUT_DIR': ['docs/geni-protected-household-create.md'],
     'HOUSEHOLD_CREATE_TREE_PAT': ['docs/geni-protected-household-create.md'],
+    **{name: ['docs/primary-household-read.md'] for name in (
+        'PRIMARY_READ_CONFIG_JSON', 'PRIMARY_READ_CONFIG_SHA256', 'PRIMARY_READ_EXECUTOR_SHA',
+        'PRIMARY_READ_CONFIRM', 'PRIMARY_READ_OUTPUT_DIR')},
     'HOUSEHOLD_CONFIG_JSON': ['docs/parent-household-read.md'],
     'HOUSEHOLD_CONFIG_SHA256': ['docs/parent-household-read.md'],
     'HOUSEHOLD_CONFIRM': ['docs/parent-household-read.md'],
@@ -146,6 +183,9 @@ ENV_DOCS = {
     'SNAPSHOT_CONFIRM': ['docs/bounded-tree-snapshot.md'],
     'SNAPSHOT_EXECUTOR_SHA': ['docs/bounded-tree-snapshot.md'],
     'SNAPSHOT_OUTPUT_DIR': ['docs/bounded-tree-snapshot.md'],
+    **{name: ['docs/tree-crawl.md'] for name in (
+        'CRAWL_CONFIG_JSON', 'CRAWL_CONFIG_SHA256', 'CRAWL_EXECUTOR_SHA', 'CRAWL_CONFIRM',
+        'CRAWL_OUTPUT_DIR')},
     'BASELINE_CONFIG_JSON': ['docs/read-only-relative-baseline.md'],
     'BASELINE_CONFIG_SHA256': ['docs/read-only-relative-baseline.md'],
     'BASELINE_CONFIRM': ['docs/read-only-relative-baseline.md'],
@@ -163,12 +203,15 @@ ENV_TOKEN = re.compile(
 # Command spans are scanned only after one of these markers; the marker
 # selects the entry point whose surface is valid there.
 MARKERS = {
+    'tools/private_source_preflight.py': 'tools/private_source_preflight.py',
     'src/geni_uploader/client/upload.py': 'geni_upload.py',
     'src/geni_uploader/client/source_details.py': 'source_details.py',
     'src/geni_uploader/cli/parent_plan.py': 'parent_plan.py',
     'src/geni_uploader/cli/parent_output.py': 'parent_output.py',
     'src/geni_uploader/presentation/visual_plan.py': 'visual_plan.py',
     'src/geni_uploader/client/citation_ui_check.py': 'src/geni_uploader/client/citation_ui_check.py',
+    'src/geni_uploader/client/citation_manifest.py': 'src/geni_uploader/client/citation_manifest.py',
+    'src/geni_uploader/client/citation_plan.py': 'src/geni_uploader/client/citation_plan.py',
     'geni_upload.py': 'geni_upload.py',
     'ghcr.io/reihlinstinct/geni-uploader@': 'geni_upload.py',
     'source_details.py': 'source_details.py',
@@ -186,6 +229,7 @@ MARKERS = {
     'tools/render_persona_docs.py': 'tools/render_persona_docs.py',
     'tools/check_private_terms.py': 'tools/check_private_terms.py',
     'image_descriptor.py': 'tools/image_descriptor.py',
+    'tools/strict_image/strict_release.py': 'tools/strict_image/strict_release.py',
     'build_man_pages.py': 'tools/build_man_pages.py',
 }
 

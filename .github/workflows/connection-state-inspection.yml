@@ -1,0 +1,25 @@
+name: Primary connection state inspection (no network)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: geni-upload
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: ${{ github.repository == 'reihlinstinct/geni-uploader' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master' && github.actor == 'reihlinstinct' && github.triggering_actor == 'reihlinstinct' && github.run_attempt == 1 }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Inspect finite current injected-state categories only
+        env:
+          PRIMARY_SOURCE_TOKEN: ${{ secrets.GENI_ACCESS_TOKEN }}
+          PRIMARY_SOURCE_BUNDLE: ${{ secrets.GENI_OAUTH_REFRESH_BUNDLE }}
+        run: |
+          set +x
+          PYTHONPATH=src python3 -m geni_uploader.runners.connection_state_inspection
