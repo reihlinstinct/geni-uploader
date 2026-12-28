@@ -471,6 +471,23 @@ class PrimaryDuplicates(unittest.TestCase):
                 'include_account_failure_detail': True, 'include_validation_rule': value == 'true'})
             log.assert_called_once_with('primary source duplicate read stopped; outcome unknown; no writes')
 
+    def test_production_entry_point_maps_each_diagnostic_flag_independently(self):
+        flags = ('RECONCILE_INCLUDE_FAILURE_STAGE', 'RECONCILE_INCLUDE_ACCOUNT_FAILURE_DETAIL')
+        for flag in flags:
+            for value in (None, 'false', 'True', '1', 'true'):
+                env = {} if value is None else {flag: value}
+                with (self.subTest(flag=flag, value=value), patch.object(r.os, 'environ', env),
+                      patch.object(r, 'execute', side_effect=RuntimeError('private fixture error')) as execute,
+                      patch('builtins.print') as log):
+                    self.assertEqual(r.main(), 1)
+                kwargs = execute.call_args.kwargs
+                expected = {'include_failure_stage': flag == 'RECONCILE_INCLUDE_FAILURE_STAGE',
+                            'include_account_failure_detail': flag == 'RECONCILE_INCLUDE_ACCOUNT_FAILURE_DETAIL',
+                            'include_validation_rule': False}
+                for name, enabled in expected.items():
+                    self.assertIs(kwargs[name], enabled and value == 'true')
+                log.assert_called_once_with('primary source duplicate read stopped; outcome unknown; no writes')
+
     def test_factory_failure_seals_unknown_and_zero_calls(self):
         raw = r.gate.canonical(config_data()).decode(); sealed = {}
 
