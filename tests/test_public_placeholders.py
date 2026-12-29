@@ -601,6 +601,59 @@ def test_short_and_comma_separated_values_match_casefolded(tmp_path):
     assert 'zzb' not in result.stdout.casefold()
 
 
+def test_all_short_list_is_not_reported_as_unset(tmp_path):
+    # #993: a supplied list whose entries are all below the minimum used to print the
+    # "not supplied (FORBIDDEN_IDENTIFIERS unset)" notice while the run failed over them.
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo), env={'FORBIDDEN_IDENTIFIERS': 'zz'})
+    assert result.returncode == 1
+    assert 'FORBIDDEN_IDENTIFIERS unset' not in result.stdout
+    assert 'list supplied but every entry was refused' in result.stdout
+    assert '1 entry shorter' in result.stdout
+    assert 'zz' not in result.stdout.casefold()
+
+
+def test_several_short_entries_are_pluralised(tmp_path):
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo), env={'FORBIDDEN_IDENTIFIERS': 'aa,bb'})
+    assert result.returncode == 1
+    assert '2 entries shorter' in result.stdout
+    assert 'FORBIDDEN_IDENTIFIERS unset' not in result.stdout
+
+
+def test_all_short_list_with_required_flag_does_not_claim_unavailable(tmp_path):
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo),
+                         env={'FORBIDDEN_IDENTIFIERS': 'zz',
+                              'FORBIDDEN_IDENTIFIERS_REQUIRED': 'true'})
+    assert result.returncode == 1
+    assert 'required forbidden-identifier list is unavailable' not in result.stdout
+    assert 'list supplied but every entry was refused' in result.stdout
+
+
+@pytest.mark.parametrize('value', [',', ' , ', ',,,', '\n'])
+def test_separator_only_list_never_counts_as_scanned(tmp_path, value):
+    # #1000 review: a value made only of separators used to count as a supplied list, so with
+    # the required flag the check exited 0 without scanning anything.
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo),
+                         env={'FORBIDDEN_IDENTIFIERS': value,
+                              'FORBIDDEN_IDENTIFIERS_REQUIRED': 'true'})
+    assert result.returncode == 1
+    assert 'required forbidden-identifier list is unavailable' in result.stdout
+    assert 'every entry was refused' not in result.stdout
+
+
+@pytest.mark.parametrize('value', [',', ' , '])
+def test_separator_only_list_without_required_flag_is_a_notice_not_a_refusal(tmp_path, value):
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo), env={'FORBIDDEN_IDENTIFIERS': value})
+    assert result.returncode == 0
+    assert 'holds no entries' in result.stdout
+    assert 'every entry was refused' not in result.stdout
+    assert 'forbidden-identifier scan: evaluated' not in result.stdout
+
+
 def test_missing_required_secret_fails_closed(tmp_path):
     repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
     result = run_checker('--root', str(repo), env={'FORBIDDEN_IDENTIFIERS_REQUIRED': 'true'})
