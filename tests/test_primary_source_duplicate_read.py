@@ -239,7 +239,9 @@ class PrimaryDuplicates(unittest.TestCase):
                             self.assertEqual(set(fields), {'response_class', 'http_status', 'get_attempt'})
                             self.assertEqual(fields['response_class'], 'LIST_VALIDATION')
                             self.assertEqual(fields['http_status'], 200)
-                            self.assertIsInstance(fields['get_attempt'], int)
+                            # type() rather than isinstance(): bool subclasses int, and a True
+                            # would pass isinstance while not being a call count.
+                            self.assertIs(type(fields['get_attempt']), int)
                             self.assertNotIn('validation_rule', fields)
                             self.assertNotIn('envelope_key', fields)
                     else:
