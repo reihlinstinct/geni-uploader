@@ -261,12 +261,19 @@ def test_missing_listing_for_a_used_kind_still_warns(tmp_path, monkeypatch):
     monkeypatch.setattr(g, "list_tagged", lambda t, p, k: None)
     monkeypatch.setattr(g, "save_state", lambda *a: None)
     monkeypatch.setattr(g, "save_status", lambda *a: None)
-    target = {"profile_id": "990001", "expect_name": "ZZ Person", "documents": []}
+    monkeypatch.setattr(g, "durable_upload", lambda *a, **k: None)
+    # a kind the manifest actually uses, whose listing fetch failed: the
+    # operator must be told the state file is now the only duplicate guard
+    target = {"profile_id": "990001", "expect_name": "ZZ Person",
+              "documents": [{"title": "ZZ doc", "source_url": "https://example.invalid/a",
+                             "description_en": "ZZ synthetic source description for the "
+                                               "missing listing warning test"}]}
     g.process_target(target, "ZZ", {"uploaded": [], "pending": {}},
                      str(tmp_path / "state.json"), {"items": {}},
                      str(tmp_path / "manifest.yaml"), log, sync_repo=False)
     messages = " ".join(str(c.args[0]) for c in log.log.call_args_list)
-    assert "listing unavailable" not in messages  # no kind in use, nothing to warn about
+    assert "documents listing unavailable" in messages
+    assert "state file is the only duplicate guard" in messages
 
 
 def test_one_identity_get_per_target_per_run(monkeypatch):
