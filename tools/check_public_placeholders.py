@@ -257,11 +257,16 @@ def main():
                         print(f'baseline growth without review label: {f}:{n}: {c} {v}')
                     print('baseline additions in a PR require the '
                           "'synthetic-baseline-grow' label (owner-reviewed)")
+    # A supplied list whose every entry is refused is not an unset list: the notices below
+    # have to tell those two cases apart, or the log claims the secret was never provided
+    # while the run fails over the entries it did provide.
+    supplied = bool(os.environ.get('FORBIDDEN_IDENTIFIERS', '').strip())
     values = forbidden_values()
     short_values = [v for v in values if len(v) < MIN_FORBIDDEN_LENGTH]
     if short_values:
+        entry = 'entry' if len(short_values) == 1 else 'entries'
         print(f'::error::forbidden-identifier list has {len(short_values)} '
-              f'entry shorter than the {MIN_FORBIDDEN_LENGTH}-character minimum; '
+              f'{entry} shorter than the {MIN_FORBIDDEN_LENGTH}-character minimum; '
               'fix the secret')
         values = [v for v in values if len(v) >= MIN_FORBIDDEN_LENGTH]
     forbidden = sorted(set(forbidden_findings(root, values))) if values else []
@@ -270,9 +275,14 @@ def main():
     if values:
         print(f'forbidden-identifier scan: evaluated; {len(forbidden)} findings')
     if not values:
-        print('::notice::forbidden-identifier list not supplied (FORBIDDEN_IDENTIFIERS unset); '
-              'skipped, expected only for fork pull requests and local runs')
-    missing_required = not values and os.environ.get('FORBIDDEN_IDENTIFIERS_REQUIRED') == 'true'
+        if supplied:
+            print('::notice::forbidden-identifier list supplied but every entry was refused; '
+                  'nothing to scan, the rejected entries above are the failure')
+        else:
+            print('::notice::forbidden-identifier list not supplied (FORBIDDEN_IDENTIFIERS unset); '
+                  'skipped, expected only for fork pull requests and local runs')
+    missing_required = (not values and not supplied
+                        and os.environ.get('FORBIDDEN_IDENTIFIERS_REQUIRED') == 'true')
     if missing_required:
         print('::error::required forbidden-identifier list is unavailable')
     violations = (int(missing_required) + int(bool(short_values)) + len(bad) + len(stale)
