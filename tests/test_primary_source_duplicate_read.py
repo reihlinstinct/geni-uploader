@@ -232,6 +232,16 @@ class PrimaryDuplicates(unittest.TestCase):
                                 key, kind = known[next(k for k in replacement if k != "results")]
                                 expected["envelope_key"] = {"name": key, "type": kind}
                         self.assertEqual(fields, expected)
+                        if not label:
+                            # #944: the detail-enabled, validation-rule-disabled case is the
+                            # contract of its own. Pin the three existing fields and the absence
+                            # of the opt-in field explicitly instead of leaning on dict equality.
+                            self.assertEqual(set(fields), {'response_class', 'http_status', 'get_attempt'})
+                            self.assertEqual(fields['response_class'], 'LIST_VALIDATION')
+                            self.assertEqual(fields['http_status'], 200)
+                            self.assertIsInstance(fields['get_attempt'], int)
+                            self.assertNotIn('validation_rule', fields)
+                            self.assertNotIn('envelope_key', fields)
                     else:
                         self.assertIsNone(fields)
                     for fragment in ("raw-response-marker", "invalid-external-id", "private-title", "synthetic_sensitive", UNRELATED_URL):
@@ -469,6 +479,11 @@ class PrimaryDuplicates(unittest.TestCase):
                 self.assertEqual(r.main(), 1)
             self.assertEqual(execute.call_args.kwargs, {'include_failure_stage': True,
                 'include_account_failure_detail': True, 'include_validation_rule': value == 'true'})
+            # #944: with the input unset, the production entry point must hand execute a plain
+            # False, never a None it would have to interpret, and never True.
+            received = execute.call_args.kwargs['include_validation_rule']
+            if value is None:
+                self.assertIs(received, False)
             log.assert_called_once_with('primary source duplicate read stopped; outcome unknown; no writes')
 
     def test_production_entry_point_maps_each_diagnostic_flag_independently(self):
