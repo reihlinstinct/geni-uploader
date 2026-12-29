@@ -257,11 +257,13 @@ def main():
                         print(f'baseline growth without review label: {f}:{n}: {c} {v}')
                     print('baseline additions in a PR require the '
                           "'synthetic-baseline-grow' label (owner-reviewed)")
-    # A supplied list whose every entry is refused is not an unset list: the notices below
-    # have to tell those two cases apart, or the log claims the secret was never provided
-    # while the run fails over the entries it did provide.
-    supplied = bool(os.environ.get('FORBIDDEN_IDENTIFIERS', '').strip())
-    values = forbidden_values()
+    # A list whose every entry is refused is not an unset list, and a value made only of
+    # separators is not a supplied list: the notices below have to tell those three states
+    # apart, or the log blames a missing secret for a broken one and a separator-only value
+    # passes the required check without scanning anything.
+    raw = os.environ.get('FORBIDDEN_IDENTIFIERS', '')
+    entries = forbidden_values()
+    values = list(entries)
     short_values = [v for v in values if len(v) < MIN_FORBIDDEN_LENGTH]
     if short_values:
         entry = 'entry' if len(short_values) == 1 else 'entries'
@@ -269,19 +271,23 @@ def main():
               f'{entry} shorter than the {MIN_FORBIDDEN_LENGTH}-character minimum; '
               'fix the secret')
         values = [v for v in values if len(v) >= MIN_FORBIDDEN_LENGTH]
+    refused_all = bool(entries) and not values
     forbidden = sorted(set(forbidden_findings(root, values))) if values else []
     for f, n, v, c in forbidden:
         print(f'forbidden identifier: {f}:{n}')
     if values:
         print(f'forbidden-identifier scan: evaluated; {len(forbidden)} findings')
     if not values:
-        if supplied:
+        if refused_all:
             print('::notice::forbidden-identifier list supplied but every entry was refused; '
                   'nothing to scan, the rejected entries above are the failure')
+        elif raw.strip():
+            print('::notice::forbidden-identifier list supplied but holds no entries after '
+                  'splitting on commas and newlines; nothing to scan')
         else:
             print('::notice::forbidden-identifier list not supplied (FORBIDDEN_IDENTIFIERS unset); '
                   'skipped, expected only for fork pull requests and local runs')
-    missing_required = (not values and not supplied
+    missing_required = (not values and not refused_all
                         and os.environ.get('FORBIDDEN_IDENTIFIERS_REQUIRED') == 'true')
     if missing_required:
         print('::error::required forbidden-identifier list is unavailable')
