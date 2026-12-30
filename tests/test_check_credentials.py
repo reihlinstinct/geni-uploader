@@ -17,7 +17,6 @@ ROOT = Path(__file__).resolve().parent.parent
 SCANNER = ROOT / 'tools' / 'check_credentials.py'
 
 CLASSIC_PREFIXES = ('ghp', 'gho', 'ghu', 'ghs', 'ghr')
-BASE62 = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 
 
 def classic(prefix='ghp', length=36, filler='A'):
