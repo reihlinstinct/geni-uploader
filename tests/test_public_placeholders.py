@@ -733,7 +733,7 @@ def test_ci_reruns_on_label_events():
     pull_request = triggers['pull_request']
     types = pull_request['types'] if isinstance(pull_request, dict) else None
     assert types is not None, 'ci.yml must declare pull_request types explicitly'
-    assert {'opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'} <= set(types)
+    assert set(types) == {'opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'}
     assert 'pull_request_target' not in triggers
 
 
@@ -767,10 +767,16 @@ def test_a_stale_payload_cannot_be_rescued_by_the_environment(tmp_path):
 
 
 @pytest.mark.parametrize('payload', [
+    [],                                       # top-level payload is not an object
+    'not-an-object',
     {'pull_request': 'not-an-object'},
     {'pull_request': {'base': 'not-an-object'}},
     {'pull_request': {'base': None}},
     {'pull_request': {'base': {'sha': 5}}},
+    {'pull_request': {'base': {'sha': 'abc'}}},                      # too short
+    {'pull_request': {'base': {'sha': 'a' * 39}}},                   # 39 hex
+    {'pull_request': {'base': {'sha': 'z' * 40}}},                   # 40 non-hex
+    {'pull_request': {'base': {'sha': 'A' * 40 + ' '}}},             # 41 chars
 ])
 def test_a_malformed_pull_request_object_fails_closed(payload, tmp_path):
     """The growth guard refuses an unusable payload instead of raising."""
@@ -781,8 +787,19 @@ def test_a_malformed_pull_request_object_fails_closed(payload, tmp_path):
            'GITHUB_BASE_REF': 'master'}
     result = run_checker('--root', str(repo), env=env)
     assert result.returncode == 1, result.stdout
+    # One payload-level violation, the fixed line, and no growth finding that
+    # would mean the guard had tried to resolve a base it never had.
+    assert 'public placeholder check: 1 violations' in result.stdout, result.stdout
     assert 'pull-request payload missing or unreadable' in result.stdout
+    assert 'baseline growth without review label' not in result.stdout
     assert 'Traceback' not in result.stderr
+
+
+def test_an_uppercase_base_sha_is_accepted(tmp_path):
+    """Git accepts uppercase ids, so the guard must not read one as missing."""
+    repo, base_sha = _growing_repo(tmp_path)
+    env = _label_event(repo, [{'name': 'synthetic-baseline-grow'}], base_sha.upper())
+    assert run_checker('--root', str(repo), env=env).returncode == 0
 
 
 def test_real_growth_passes_only_with_the_review_label(tmp_path):
