@@ -1,8 +1,8 @@
 import copy
 import hashlib
+import http.client
 import io
 import json
-import http.client
 import tempfile
 import unittest
 import urllib.error
