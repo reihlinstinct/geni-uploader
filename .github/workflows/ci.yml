@@ -111,6 +111,9 @@ jobs:
           FORBIDDEN_IDENTIFIERS: ${{ secrets.FORBIDDEN_IDENTIFIERS }}
           FORBIDDEN_IDENTIFIERS_REQUIRED: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false }}
       - run: python tools/render_persona_docs.py
+      # Credential shapes are checked on every change, including docs-only PRs:
+      # a token pasted into a page is the case this exists for (#845).
+      - run: python tools/check_credentials.py
 
   coverage:
     needs: [changes]
