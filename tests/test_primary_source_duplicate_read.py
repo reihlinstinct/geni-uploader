@@ -185,6 +185,13 @@ class PrimaryDuplicates(unittest.TestCase):
             # Unknown keys take precedence even if results is missing or is not a list.
             (account2, {"synthetic_sensitive": "raw-response-marker"}, "ENVELOPE_KEYS"),
             (account2, {"synthetic_sensitive": "raw-response-marker", "results": False}, "ENVELOPE_KEYS"),
+            # #950: an unrecognized key first, a known technical name after it. The report must
+            # describe the first key ('other' and its coarse type), not the known one behind it.
+            (account2, {"synthetic_sensitive": "raw-response-marker",
+                        "pagination": {"internal": "raw-response-marker"}, "results": []}, "ENVELOPE_KEYS"),
+            (account2, {"synthetic_sensitive": {"nested": "raw-response-marker"},
+                        "status": None, "results": []}, "ENVELOPE_KEYS"),
+            (account2, {"synthetic_sensitive": True, "has_more": False, "results": []}, "ENVELOPE_KEYS"),
             (account2, {}, "ENVELOPE_RESULTS_LIST"),
             (account2, {"results": "raw-response-marker"}, "ENVELOPE_RESULTS_LIST"),
             (account2, {**full_routes()[account2], "results": [{"id": "invalid-external-id", "title": "private-title"}]}, "ROW_FIELDS"),
@@ -224,13 +231,20 @@ class PrimaryDuplicates(unittest.TestCase):
                         if label:
                             expected["validation_rule"] = rule
                             if rule == "ENVELOPE_KEYS":
-                                known = {"synthetic_sensitive": ("other", "string"),
-                                         "pagination": ("pagination", "object"),
-                                         "has_more": ("has_more", "boolean"),
-                                         "per_page": ("per_page", "number"),
-                                         "links": ("links", "array"), "status": ("status", "null")}
-                                key, kind = known[next(k for k in replacement if k != "results")]
-                                expected["envelope_key"] = {"name": key, "type": kind}
+                                # #950: the shape reported is the FIRST unexpected key in
+                                # response order, so a known technical name later in the same
+                                # envelope must not be the one that gets reported. The expected
+                                # value is computed from that first key rather than hand-mapped.
+                                first_key = next(k for k in replacement if k != "results")
+                                names = {"pagination": "pagination", "has_more": "has_more",
+                                         "per_page": "per_page", "links": "links",
+                                         "status": "status"}
+                                kinds = {str: "string", int: "number", float: "number",
+                                         bool: "boolean", dict: "object", list: "array",
+                                         type(None): "null"}
+                                expected["envelope_key"] = {
+                                    "name": names.get(first_key, "other"),
+                                    "type": kinds[type(replacement[first_key])]}
                         self.assertEqual(fields, expected)
                         if not label:
                             # #944: the detail-enabled, validation-rule-disabled case is the
