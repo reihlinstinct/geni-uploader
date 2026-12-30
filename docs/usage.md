@@ -206,7 +206,9 @@ Exit codes: 0 = done; 1 = failure (see log); 2 = refused (missing
 run stops so you can resolve it by hand); 4 = a write was acknowledged but
 the read-back verification failed; 5 = uploads verified on Geni but the
 status-file push back to the repo failed (the next run retries the sync);
-6 = another run holds the lock (concurrent runs are refused).
+6 = another run holds the lock (concurrent runs are refused); 7 = refused
+before any request because the recorded Geni rate window cannot cover this run
+(the message says when the window resets - see docs/rate-budget.md).
 
 ## 7. What happens on run: verification, status, resume
 
@@ -257,7 +259,11 @@ status-file push back to the repo failed (the next run retries the sync);
 - `HTTP 429` - Geni rate limit. The client paces requests (adapting to
   Geni's rate headers) and STOPS on 429 with no automatic retry - wait
   for the rate window, then re-run as a fresh, deliberate attempt. The
-  state file makes resuming safe.
+  state file makes resuming safe. The window that was in force is written
+  to `upload-status.yaml`, so the next run refuses to start (exit 7)
+  rather than spending its first GET on a 429, and a plan run can no
+  longer silently starve the upload that follows it - see
+  docs/rate-budget.md.
 - `PUSH FAILED` / exit 5 - uploads are verified on Geni; only the repo
   status commit failed (read-only GitHub token or a moved remote). The
   next run retries the sync.

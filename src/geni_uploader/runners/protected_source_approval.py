@@ -15,7 +15,7 @@ from geni_uploader.presentation import plan_report
 from geni_uploader.runners import custody_preflight as custody
 from geni_uploader.runners import source_plan_ssh
 
-IMAGE = 'ghcr.io/reihlinstinct/geni-uploader@sha256:d60157c57eb3e957bcbcc3f0ebeae0c8eb3fbb813728c6c5e5dade0b5d8479fb'
+IMAGE = 'ghcr.io/reihlinstinct/geni-uploader@sha256:9abb707a19dd452065f6950ece4db31137b6655ed04c9d207f423b65a1770261'
 # Populate only after a reviewed build and independent digest confirmation. An
 # unqualified image must never silently execute a strict package as legacy.
 STRICT_SOURCE_IMAGE = None

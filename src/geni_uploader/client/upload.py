@@ -28,6 +28,7 @@ import hmac
 import http.client
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -93,6 +94,12 @@ class UncertainWrite(ApiError):
 class VerificationError(ApiError):
     """POST was acknowledged but the GET readback did not confirm the
     object linked to the profile. Exit code 4."""
+
+
+class RateBudgetExhausted(ApiError):
+    """Refused before any request: the persisted Geni rate window has less
+    budget left than this run needs. Distinct type so it can never be read as
+    a Geni refusal, a throttle or a write failure. Exit code 7."""
 
 
 _LABEL_KEY = os.urandom(32)
@@ -229,12 +236,28 @@ def name_matches(display_name, expect_name):
 # conservative assumption, not a documented guarantee). Before headers are
 # seen, assume 1 request per 10 seconds. A 429 sets retry_after from the
 # window; short fixed backoffs inside the window only re-trip the limit.
-_RATE = {"min_interval": 10.0, "last": 0.0, "retry_after": 0.0}
+_RATE = {"min_interval": 10.0, "last": 0.0, "retry_after": 0.0,
+         "limit": None, "window": None, "remaining": None, "reset_at": None}
+# Fraction of the interval added as jitter so retries and parallel jobs do not
+# line up on the same second. Injectable for tests.
+_JITTER = {"frac": 0.2}
+# Targets whose identity was already verified in this process, keyed by
+# (profile id, expected name). One identity GET per target per run is the gate;
+# repeating it for a tag target only spends the rate window.
+_VERIFIED = {}
+
+
+def _jitter_frac():
+    try:
+        return random.uniform(0.0, max(0.0, float(_JITTER["frac"])))
+    except (TypeError, ValueError):
+        return 0.0
 
 
 def _pace():
     now = time.time()
-    wait = max(_RATE["min_interval"] - (now - _RATE["last"]),
+    interval = _RATE["min_interval"] * (1.0 + _jitter_frac())
+    wait = max(interval - (now - _RATE["last"]),
                _RATE["retry_after"] - now, 0.0)
     if wait > 0:
         _sleep(wait)
@@ -251,10 +274,119 @@ def _update_rate(headers):
         rem = headers.get("X-API-Rate-Remaining")
         if lim and win and float(lim) > 0:
             _RATE["min_interval"] = max(float(win) / float(lim), 1.0)
-        if rem is not None and int(rem) <= 0 and win:
-            _RATE["retry_after"] = time.time() + float(win)
+            _RATE["limit"] = int(float(lim))
+            _RATE["window"] = float(win)
+        if rem is not None and win:
+            _RATE["remaining"] = int(float(rem))
+            if int(float(rem)) <= 0:
+                _RATE["retry_after"] = time.time() + float(win)
+        if win:
+            # The window cannot end later than now + window, so this is a safe
+            # upper bound even when we joined it part-way through. Without it a
+            # partly spent window was never checked and the next run walked
+            # straight into the 429 this one was told about.
+            _RATE["reset_at"] = max(_RATE.get("reset_at") or 0.0,
+                                    time.time() + float(win))
     except (TypeError, ValueError):
         pass  # malformed headers: keep the conservative defaults
+
+
+def rate_snapshot():
+    """The window facts worth carrying to the next run. Numbers only."""
+    return {k: _RATE.get(k) for k in ("limit", "window", "remaining", "reset_at")}
+
+
+def rate_restore(status):
+    """Load the window recorded by an earlier run (plan or upload)."""
+    snap = status.get("rate") if isinstance(status, dict) else None
+    if not isinstance(snap, dict):
+        return
+    for k in ("limit", "window", "remaining", "reset_at"):
+        v = snap.get(k)
+        if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0:
+            _RATE[k] = float(v)
+        else:
+            _RATE[k] = None
+    if _RATE["remaining"] is not None and _RATE["remaining"] <= 0 and _RATE["reset_at"]:
+        _RATE["retry_after"] = max(_RATE["retry_after"], float(_RATE["reset_at"]))
+
+
+def rate_record(manifest_path, status):
+    """Persist the observed window in the repo-backed status file.
+
+    A plan run and the upload that follows it share one Geni rate window, so
+    the budget a plan spends has to be visible to the upload. Recording it in
+    upload-status.yaml (which repo_sync commits) is what makes that possible:
+    without it each container starts from an empty guess and the second run
+    walks into a 429 the first run caused."""
+    snap = rate_snapshot()
+    if snap["limit"] is None and snap["remaining"] is None:
+        return
+    status["rate"] = dict(snap)
+    status["rate"]["observed_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    try:
+        save_status(manifest_path, status)
+    except OSError:
+        pass  # a budget note must never fail a run
+
+
+def estimate_calls(m):
+    """Conservative count of Geni requests this manifest can spend."""
+    calls = 0
+    for t in m.get("targets") or []:
+        calls += 2  # profile, plus the guid fallback
+        for kind in ("documents", "photos"):
+            items = t.get(kind) or []
+            if items:
+                calls += 1  # one listing per non-empty kind
+            calls += 3 * len(items)  # add, tag, tag readback
+            for it in items:
+                calls += 2 * len(it.get("also_tag") or [])
+    return calls
+
+
+def ensure_rate_budget(m, status):
+    """Refuse to start when the window cannot cover this run.
+
+    Called before the first request. A refused run costs nothing and says when
+    the window resets, instead of spending the run's first call on a 429."""
+    rate_restore(status)
+    # The decision comes from the record an earlier run wrote, never from
+    # whatever this process happened to see: the budget belongs to the shared
+    # window, not to the container that last touched it.
+    snap = status.get("rate") if isinstance(status, dict) else None
+    if not isinstance(snap, dict):
+        return
+    needed = estimate_calls(m)
+    reset = snap.get("reset_at")
+    rem = snap.get("remaining")
+    if not isinstance(reset, (int, float)) or not isinstance(rem, (int, float)):
+        return
+    if float(reset) > time.time() and float(rem) < needed:
+        when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(reset)))
+        raise RateBudgetExhausted(
+            f"rate budget exhausted: {int(rem)} request(s) left in the current "
+            f"Geni window and this run needs about {needed}; the window resets "
+            f"at {when}. Stopped before any request - re-run after that time "
+            "and do not spend the window on a plan first")
+
+
+def _token_fingerprint(token):
+    """Short digest so a cached identity result can never be reused across
+    credentials. Not reversible and never logged."""
+    return hashlib.sha256((token or "").encode()).hexdigest()[:12]
+
+
+def verify_profile_cached(token, pid, expect_name):
+    """verify_profile, once per target per credential per run.
+
+    The cache is cleared at the start of every plan and run, and the key carries
+    a fingerprint of the token, so a second credential in the same process
+    cannot inherit the first one's identity result."""
+    key = (_token_fingerprint(token), str(pid), str(expect_name))
+    if key not in _VERIFIED:
+        _VERIFIED[key] = verify_profile(token, pid, expect_name)
+    return _VERIFIED[key]
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -301,12 +433,23 @@ def execute(method, kind, url, token=None, data=None):
                 # future authorized call, but STOP now - never auto-retry.
                 # The user's standing rule is stop-on-throttle; a retry is
                 # a fresh, explicitly authorized decision.
-                try:
-                    win = float(e.headers.get("X-API-Rate-Window"))                         if e.headers and e.headers.get("X-API-Rate-Window")                         else 15.0
-                except (TypeError, ValueError):
-                    win = 15.0
+                win = 15.0
+                for hdr in ("Retry-After", "X-API-Rate-Window"):
+                    v = e.headers.get(hdr) if e.headers else None
+                    if not v:
+                        continue
+                    try:
+                        win = float(v)
+                        break
+                    except (TypeError, ValueError):
+                        continue
                 _RATE["retry_after"] = max(_RATE["retry_after"],
                                            time.time() + win)
+                # The refusal is the strongest evidence of the window: carry it
+                # to the next run even when no rate header accompanied it.
+                _RATE["remaining"] = 0
+                _RATE["reset_at"] = max(_RATE.get("reset_at") or 0.0,
+                                        time.time() + win)
                 raise ThrottledError(
                     f"{method} {url} -> HTTP 429 rate limit exceeded; "
                     "STOPPING (no automatic retry). Wait for the rate "
@@ -819,6 +962,8 @@ def _cmd_plan(args, summary, visual):
             or not isinstance(state.get("pending", {}), dict)):
         raise ApiError("state file has invalid structure; manual review required")
     token = get_token(args)
+    _VERIFIED.clear()
+    ensure_rate_budget(m, status)
     # No verdict up front: VERIFIED is decided only AFTER every profile GET
     # actually succeeded (a 401 must never print under a VERIFIED header).
     print("PLAN:")
@@ -914,10 +1059,12 @@ def _cmd_plan(args, summary, visual):
                     if present and not blocked:
                         print(f"    SKIP (already tagged): {item['title']}")
         except ThrottledError:
+            rate_record(args.manifest, status)
             raise  # throttle aborts the whole plan: no further requests
         except ApiError as e:
             failed += 1
             print(f"  profile {pid}: {e}")
+    rate_record(args.manifest, status)
     if failed:
         print(f"verification: FAILED - {failed} of {total} profile(s) not "
               "confirmed; resolve before `run` (no writes were attempted)")
@@ -1096,7 +1243,7 @@ def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
                 xt = targets_by_pid.get(target)
                 if xt is None:
                     raise UncertainWrite("reconciliation target absent; block retained")
-                served, _ = verify_profile(token, target, xt["expect_name"])
+                served, _ = verify_profile_cached(token, target, xt["expect_name"])
             if profile_node_number(tag.get("node")) != served:
                 raise UncertainWrite("reconciliation target changed; block retained")
             if not verify_linkage(token, served, kind, ("object-id", base, oid), log):
@@ -1156,7 +1303,7 @@ def durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
                 xt = targets_by_pid.get(target)
                 if xt is None:
                     raise ApiError("extra target missing; manual review required")
-                served, _ = verify_profile(token, target, xt["expect_name"])
+                served, _ = verify_profile_cached(token, target, xt["expect_name"])
             tag = rec["tags"].get(target)
             if tag and profile_node_number(tag.get("node")) != served:
                 raise ApiError("journal target identity changed; manual review required")
@@ -1203,7 +1350,7 @@ def process_target(t, token, state, state_path, status, manifest_path,
                    log, smoke=False, sync_repo=True, sync_failed=None,
                    targets_by_pid=None, intent_override=None):
     pid = str(t["profile_id"])
-    node_id, _display = verify_profile(token, pid, t["expect_name"])
+    node_id, _display = verify_profile_cached(token, pid, t["expect_name"])
     if node_id != pid:
         log.log(f"target {pid}: resolved via guid to the served node id")
     log.log(f"target {pid}: profile name verified")
@@ -1228,11 +1375,12 @@ def process_target(t, token, state, state_path, status, manifest_path,
                     "then set it to 'not_found' (retry) or 'resolved' (fixed "
                     "manually) in upload-status.yaml. Deleting the entry does "
                     "NOT unblock it (the local marker survives). Not touching it.")
-    listings = {k: list_tagged(token, node_id, k) for k in ("documents", "photos")}
+    listings = {k: list_tagged(token, node_id, k)
+                for k in ("documents", "photos") if t.get(k)}
     for kind, add_kind, tag_kind, base in (
             ("documents", "document_add", "document_tag", "document"),
             ("photos", "photo_add", "photo_tag", "photo")):
-        if listings[kind] is None:
+        if t.get(kind) and listings.get(kind) is None:
             log.log(f"  WARNING: {kind} listing unavailable; state file is the only "
                     "duplicate guard for this kind")
         for item in t.get(kind) or []:
@@ -1244,13 +1392,13 @@ def process_target(t, token, state, state_path, status, manifest_path,
             if _journal_is_v1(status["items"].get(key, {})):
                 if intent_override:
                     # Presence is enough to stop, not enough to adopt an object.
-                    rows = listings[kind]
+                    rows = listings.get(kind)
                     if rows is None or any(len(row) == 2 and (
                             row[0] == item["title"] or row[1] == item["source_url"]) for row in rows):
                         raise UncertainWrite("override stopped: source listing unavailable or possible match")
                     for extra in item.get("also_tag") or []:
                         target = targets_by_pid[str(extra)]
-                        verify_profile(token, str(extra), target["expect_name"])
+                        verify_profile_cached(token, str(extra), target["expect_name"])
                 durable_upload(item, kind, base, add_kind, tag_kind, pid, node_id,
                                token, key, state, state_path, status, manifest_path,
                                log, sync_repo, targets_by_pid or {}, intent_override)
@@ -1263,7 +1411,7 @@ def process_target(t, token, state, state_path, status, manifest_path,
                         "After checking Geni, set its upload-status.yaml entry "
                         "to 'not_found' (retry) or 'resolved' (fixed manually).")
                 continue
-            if listings[kind] is not None:
+            if listings.get(kind) is not None:
                 if anchor(item, kind) in listings[kind]:
                     log.log(f"  skip {it}: present in server listing")
                     continue
@@ -1334,11 +1482,14 @@ def cmd_run(args):
     log = RunLog(log_path)
     log.log(f"run start: manifest={args.manifest} state={args.state} "
             f"log={log_path} smoke={bool(args.smoke)}")
+    status = None
     try:
         m = load_manifest(args.manifest)
         state = load_state(args.state)
         override_supplied = bool(getattr(args, "resolve_intent_override", ""))
         status = load_status(args.manifest, strict=override_supplied)
+        _VERIFIED.clear()
+        ensure_rate_budget(m, status)
         intent_override = (_prepare_intent_override(args, m, status, state)
                            if override_supplied else None)
         if intent_override:
@@ -1399,6 +1550,8 @@ def cmd_run(args):
         log.log(f"run complete: {done} item(s) recorded as done, exit 0")
         return 0
     finally:
+        if isinstance(status, dict):
+            rate_record(args.manifest, status)
         log.close()
 
 
@@ -1699,6 +1852,10 @@ def main():
               "retry; re-run only as a fresh, deliberate attempt",
               file=sys.stderr)
         return 1
+    except RateBudgetExhausted as e:
+        # Refused before any request: the shared window cannot cover this run.
+        print(f"error: {e}", file=sys.stderr)
+        return 7
     except ApiError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
