@@ -229,6 +229,14 @@ def test_restore_paces_at_the_recorded_rate():
     assert g._RATE["min_interval"] == pytest.approx(6.0)
 
 
+def test_zero_remaining_without_a_window_records_no_cooldown():
+    """A bare zero is recorded, but no cooldown is invented without a window."""
+    before = g._RATE["retry_after"]
+    g._update_rate(Headers({"X-API-Rate-Remaining": "0"}))
+    assert g._RATE["remaining"] == 0
+    assert g._RATE["retry_after"] == before
+
+
 def test_remaining_is_recorded_without_the_window_header():
     """A response can carry the remaining count without the window header."""
     g._update_rate(Headers({"X-API-Rate-Remaining": "3"}))
