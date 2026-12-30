@@ -719,13 +719,22 @@ def _growing_repo(tmp_path):
     return repo, base_sha
 
 
+def _workflow_yaml(name):
+    """Parsed workflow, so a comment or a reordering cannot fool the assertion."""
+    yaml = pytest.importorskip('yaml')
+    return yaml.safe_load((ROOT / '.github' / 'workflows' / name).read_text(encoding='utf-8'))
+
+
 def test_ci_reruns_on_label_events():
     """Adding the review label has to reach CI without a rerun of the old event."""
-    text = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
-    block = text.split('pull_request:', 1)[1].split('schedule:', 1)[0]
-    types = block.split('types:', 1)[1].split(']', 1)[0]
-    names = {item.strip() for item in types.strip(' [').split(',')}
-    assert {'opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'} <= names
+    workflow = _workflow_yaml('ci.yml')
+    # `on:` parses to the boolean True key in YAML 1.1, so accept either spelling.
+    triggers = workflow.get('on', workflow.get(True))
+    pull_request = triggers['pull_request']
+    types = pull_request['types'] if isinstance(pull_request, dict) else None
+    assert types is not None, 'ci.yml must declare pull_request types explicitly'
+    assert {'opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'} <= set(types)
+    assert 'pull_request_target' not in triggers
 
 
 @pytest.mark.parametrize('labels, drop', [
@@ -755,6 +764,36 @@ def test_a_stale_payload_cannot_be_rescued_by_the_environment(tmp_path):
     result = run_checker('--root', str(repo), env=env)
     assert result.returncode == 1, result.stdout
     assert 'synthetic-baseline-grow' in result.stdout
+
+
+@pytest.mark.parametrize('payload', [
+    {'pull_request': 'not-an-object'},
+    {'pull_request': {'base': 'not-an-object'}},
+    {'pull_request': {'base': None}},
+    {'pull_request': {'base': {'sha': 5}}},
+])
+def test_a_malformed_pull_request_object_fails_closed(payload, tmp_path):
+    """The growth guard refuses an unusable payload instead of raising."""
+    repo, _ = _growing_repo(tmp_path)
+    path = repo / 'event.json'
+    path.write_text(json.dumps(payload), encoding='utf-8')
+    env = {'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_PATH': str(path),
+           'GITHUB_BASE_REF': 'master'}
+    result = run_checker('--root', str(repo), env=env)
+    assert result.returncode == 1, result.stdout
+    assert 'pull-request payload missing or unreadable' in result.stdout
+    assert 'Traceback' not in result.stderr
+
+
+def test_real_growth_passes_only_with_the_review_label(tmp_path):
+    """The same growth fails without the label and passes with it."""
+    repo, base_sha = _growing_repo(tmp_path)
+    without = run_checker('--root', str(repo), env=_label_event(repo, [], base_sha))
+    assert without.returncode == 1, without.stdout
+    assert 'synthetic-baseline-grow' in without.stdout
+    with_label = run_checker('--root', str(repo),
+                             env=_label_event(repo, [{'name': 'synthetic-baseline-grow'}], base_sha))
+    assert with_label.returncode == 0, with_label.stdout
 
 
 def test_the_review_label_present_in_the_payload_passes(tmp_path):
