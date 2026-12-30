@@ -32,11 +32,19 @@ nobody verified it for this doc.
     byte-identical to the repo files") compares the sha256 of every Dockerfile `COPY`
     destination, including `/opt/geni_upload.py`, with the repo file at build time.
   - Release descriptor: `tools/image_provenance.py` checks a descriptor that lists a
-    sha256 per COPY destination (`docs/image-release.md`). No descriptor is committed
-    for the current pin (that doc's "Limits"), so the strict check does not run in CI yet.
+    sha256 per COPY destination. The qualified release's descriptor is committed at
+    `docs/image-release.json` (that doc's "Qualified release"), and the strict check
+    runs in CI: `tests/test_image_provenance.py` verifies the shipped descriptor against
+    the `IMAGE` pin, every COPY source in the tree and the descriptor's revision, and
+    `publish-image.yml` runs the same tool before it publishes. What the check does not
+    cover is in that doc's "Limits": the registry bytes are not re-verified offline, and
+    changing a baked source needs a new qualified image and descriptor.
   - Digest pins: `.github/workflows/geni-upload.yml` runs one `IMAGE` pinned by digest;
     `src/geni_uploader/runners/protected_source_approval.py` carries the same digest as
-    its own `IMAGE` constant. Whether a test ties the two together: not checked.
+    its own `IMAGE` constant. A test does tie them together (checked 30 XII 2026, after
+    the qualified release): the strict check compares the workflow pin with the
+    descriptor's image, and `test_protected_executor_uses_same_qualified_image` compares
+    the protected executor's constant with that same descriptor image.
   - **No literal hash of `src/geni_uploader/client/upload.py` is committed** anywhere
     in the tree (grep for 64-hex near the path found none). `GENI_UPLOAD_EXPECT_SHA` in
     `entrypoint.sh` pins the cloned *data repo* HEAD, not this file.
@@ -276,5 +284,9 @@ execution approval.
 5. Should `geni_offline` (`test_offline_zero_network.py`) also forbid the new
    `upload_*` modules? Not checked whether the current rule already covers them.
 6. Does master's copy of the file currently equal the bytes in the pinned image?
-   Not checked; no descriptor is committed for the current pin.
+   The committed descriptor answers this as the publish run recorded it, through the CI
+   check: `tools/image_provenance.py` hashes every Dockerfile COPY source in the tree
+   against `docs/image-release.json` and fails as stale on any difference, and
+   `tests/test_image_provenance.py` runs that in CI. The registry bytes themselves are
+   not re-read offline (see the "Limits" bullet above). Not re-checked by hand here.
 7. Module names and the seams in section 1 (`list_tagged`, `label`, `durable_upload`).

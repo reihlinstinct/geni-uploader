@@ -1,5 +1,6 @@
 """Protected primary GET-only duplicate evidence, with no raw-page retention."""
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -52,7 +53,11 @@ def config(raw, digest, clock):
     return c
 
 
-def envelope(env, get):
+def envelope(env, get, *, diagnostics=False):
+    # The run title carries the workflow's ' [diagnostics]' marker exactly when the failure-stage
+    # input is on, so the expected title has to follow the same flag: accepting the unmarked title
+    # for a diagnostic run would let a run whose title does not match its inputs through, and
+    # accepting the marked one for a default run would do the same in the other direction.
     for key, value in (('GITHUB_REPOSITORY', gate.REPO), ('GITHUB_EVENT_NAME', 'workflow_dispatch'),
                        ('GITHUB_REF', 'refs/heads/master'), ('GITHUB_ACTOR', 'reihlinstinct'),
                        ('GITHUB_TRIGGERING_ACTOR', 'reihlinstinct'), ('GITHUB_RUN_ATTEMPT', '1'),
@@ -65,7 +70,8 @@ def envelope(env, get):
     r = get('actions/runs/' + run)
     gate.require(r['head_sha'] == sha and r['run_attempt'] == 1 and r['path'] == WORKFLOW
         and r['head_branch'] == 'master' and r['event'] == 'workflow_dispatch'
-        and r['display_title'] == 'primary-duplicates:' + env['RECONCILE_CONFIG_SHA256'] + ':' + sha
+        and r['display_title'] == ('primary-duplicates' + (' [diagnostics]' if diagnostics else '')
+                                   + ':' + env['RECONCILE_CONFIG_SHA256'] + ':' + sha)
         and r['actor']['login'] == r['triggering_actor']['login'] == 'reihlinstinct')
     p = get('environments/secondary-readonly-evidence')
     gate.require(p['can_admins_bypass'] is False
@@ -113,6 +119,8 @@ class Reader:
             allowed.add('/api/' + oid + '?fields=' + DOC_FIELDS)
         diagnose = self.account_diagnostics_enabled and path.startswith(ACCOUNT_LIST + '?')
         if diagnose:
+            # Reset before anything can refuse this GET, so a failure between pages reports the
+            # attempt that did not happen instead of the previous page's outcome.
             self.account_diagnostic = ('NOT_ATTEMPTED', None, None)
         gate.require(method == 'GET' and body is None and path in allowed
                      and path not in self.seen and len(self.seen) < MAX_CALLS
@@ -124,6 +132,9 @@ class Reader:
         self.last = self.clock()
         request = urllib.request.Request('https://www.geni.com' + path,
                                         headers={'Authorization': 'Bearer ' + self.token}, method='GET')
+        # The ordinal in every account diagnostic is this run-wide GET counter, not an
+        # account-page number: it counts every GET the reader has made, so the same page number
+        # can carry a different ordinal in a different run.
         self.calls += 1
         status = None
         if diagnose:
@@ -149,7 +160,10 @@ class Reader:
             if diagnose:
                 self.account_diagnostic = ('HTTP_ERROR', http_status(exc.code), self.calls)
             raise gate.Blocked() from None
-        except OSError:
+        except (OSError, http.client.HTTPException):
+            # A protocol-level failure (a truncated reply, a bad chunk header) is a transport
+            # failure like a socket error: same class, same bounded retained status, and the
+            # exception itself is never logged or retained.
             if diagnose:
                 self.account_diagnostic = ('TRANSPORT', status, self.calls)
             raise
@@ -355,7 +369,7 @@ def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_
         raise gate.Blocked("include_account_failure_detail requires include_failure_stage")
     if include_validation_rule and not include_account_failure_detail:
         raise gate.Blocked("include_validation_rule requires include_account_failure_detail")
-    envelope(env, get)
+    envelope(env, get, diagnostics=include_failure_stage)
     c = config(env['RECONCILE_CONFIG_JSON'], env['RECONCILE_CONFIG_SHA256'], clock)
     token = env.get('GENI_ACCESS_TOKEN', '')
     primary.admission(env.get('GENI_OAUTH_REFRESH_BUNDLE', ''), token, c['owner_id'])
@@ -378,7 +392,9 @@ def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_
         if include_account_failure_detail:
             reader.account_diagnostics_enabled = True
         outcome = reconcile(c, reader, mark_stage=mark_stage)
-        stage = "FINALIZATION"
+        # The last transition goes through the same validator as the others, so a typo here
+        # cannot produce a stage label that FAILURE_STAGES does not allow.
+        mark_stage("FINALIZATION")
         gate.require(clock() < c['expires_at'])
     except Exception as exc:
         # Never preserve partial raw matches or claim absence on incomplete work.

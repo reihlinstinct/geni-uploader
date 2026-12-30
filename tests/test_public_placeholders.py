@@ -601,6 +601,59 @@ def test_short_and_comma_separated_values_match_casefolded(tmp_path):
     assert 'zzb' not in result.stdout.casefold()
 
 
+def test_all_short_list_is_not_reported_as_unset(tmp_path):
+    # #993: a supplied list whose entries are all below the minimum used to print the
+    # "not supplied (FORBIDDEN_IDENTIFIERS unset)" notice while the run failed over them.
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo), env={'FORBIDDEN_IDENTIFIERS': 'zz'})
+    assert result.returncode == 1
+    assert 'FORBIDDEN_IDENTIFIERS unset' not in result.stdout
+    assert 'list supplied but every entry was refused' in result.stdout
+    assert '1 entry shorter' in result.stdout
+    assert 'zz' not in result.stdout.casefold()
+
+
+def test_several_short_entries_are_pluralised(tmp_path):
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo), env={'FORBIDDEN_IDENTIFIERS': 'aa,bb'})
+    assert result.returncode == 1
+    assert '2 entries shorter' in result.stdout
+    assert 'FORBIDDEN_IDENTIFIERS unset' not in result.stdout
+
+
+def test_all_short_list_with_required_flag_does_not_claim_unavailable(tmp_path):
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo),
+                         env={'FORBIDDEN_IDENTIFIERS': 'zz',
+                              'FORBIDDEN_IDENTIFIERS_REQUIRED': 'true'})
+    assert result.returncode == 1
+    assert 'required forbidden-identifier list is unavailable' not in result.stdout
+    assert 'list supplied but every entry was refused' in result.stdout
+
+
+@pytest.mark.parametrize('value', [',', ' , ', ',,,', '\n'])
+def test_separator_only_list_never_counts_as_scanned(tmp_path, value):
+    # #1000 review: a value made only of separators used to count as a supplied list, so with
+    # the required flag the check exited 0 without scanning anything.
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo),
+                         env={'FORBIDDEN_IDENTIFIERS': value,
+                              'FORBIDDEN_IDENTIFIERS_REQUIRED': 'true'})
+    assert result.returncode == 1
+    assert 'required forbidden-identifier list is unavailable' in result.stdout
+    assert 'every entry was refused' not in result.stdout
+
+
+@pytest.mark.parametrize('value', [',', ' , '])
+def test_separator_only_list_without_required_flag_is_a_notice_not_a_refusal(tmp_path, value):
+    repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
+    result = run_checker('--root', str(repo), env={'FORBIDDEN_IDENTIFIERS': value})
+    assert result.returncode == 0
+    assert 'holds no entries' in result.stdout
+    assert 'every entry was refused' not in result.stdout
+    assert 'forbidden-identifier scan: evaluated' not in result.stdout
+
+
 def test_missing_required_secret_fails_closed(tmp_path):
     repo = make_repo(tmp_path, {'notes.md': 'safe\n'})
     result = run_checker('--root', str(repo), env={'FORBIDDEN_IDENTIFIERS_REQUIRED': 'true'})
@@ -641,3 +694,126 @@ def test_forbidden_identifier_at_minimum_length_is_scanned(tmp_path):
     assert 'forbidden identifier: notes.md:1' in result.stdout
     assert 'forbidden-identifier scan: evaluated; 1 findings' in result.stdout
     assert value not in result.stdout
+
+
+# --- review-label qualification (#875) -----------------------------------
+
+def _label_event(repo, labels, base_sha, drop=False):
+    payload = {'pull_request': {'base': {'sha': base_sha}}}
+    if not drop:
+        payload['pull_request']['labels'] = labels
+    path = repo / 'event.json'
+    path.write_text(json.dumps(payload), encoding='utf-8')
+    return {'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_PATH': str(path),
+            'GITHUB_BASE_REF': 'master'}
+
+
+def _growing_repo(tmp_path):
+    """A repo whose staged baseline is growth over the base commit."""
+    repo = make_repo(tmp_path, {'a.md': 'id 000000000\n'})
+    subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
+    commit_all(repo, 'base')
+    base_sha = _head(repo)
+    run_checker('--root', str(repo), '--write-baseline')
+    subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
+    return repo, base_sha
+
+
+def _workflow_yaml(name):
+    """Parsed workflow, so a comment or a reordering cannot fool the assertion."""
+    yaml = pytest.importorskip('yaml')
+    return yaml.safe_load((ROOT / '.github' / 'workflows' / name).read_text(encoding='utf-8'))
+
+
+def test_ci_reruns_on_label_events():
+    """Adding the review label has to reach CI without a rerun of the old event."""
+    workflow = _workflow_yaml('ci.yml')
+    # `on:` parses to the boolean True key in YAML 1.1, so accept either spelling.
+    triggers = workflow.get('on', workflow.get(True))
+    pull_request = triggers['pull_request']
+    types = pull_request['types'] if isinstance(pull_request, dict) else None
+    assert types is not None, 'ci.yml must declare pull_request types explicitly'
+    assert set(types) == {'opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'}
+    assert 'pull_request_target' not in triggers
+
+
+@pytest.mark.parametrize('labels, drop', [
+    (None, True),                            # field absent
+    ('synthetic-baseline-grow', False),      # a string where the list belongs
+    ([None], False),                         # null entry
+    ([{}], False),                           # object without a name
+    ([{'name': 5}], False),                  # non-string name
+    ([{'name': ['synthetic-baseline-grow']}], False),
+])
+def test_malformed_label_metadata_never_grants_review(labels, drop, tmp_path):
+    """Fail closed: bad metadata refuses the growth, it does not crash or pass."""
+    repo, base_sha = _growing_repo(tmp_path)
+    env = _label_event(repo, labels, base_sha, drop=drop)
+    result = run_checker('--root', str(repo), env=env)
+    assert result.returncode == 1, result.stdout
+    assert 'synthetic-baseline-grow' in result.stdout
+    assert 'Traceback' not in result.stderr
+
+
+def test_a_stale_payload_cannot_be_rescued_by_the_environment(tmp_path):
+    """A rerun replays the saved payload; nothing else can supply the label."""
+    repo, base_sha = _growing_repo(tmp_path)
+    env = _label_event(repo, [], base_sha)
+    env['GITHUB_PR_LABELS'] = 'synthetic-baseline-grow'
+    env['PR_LABELS'] = 'synthetic-baseline-grow'
+    result = run_checker('--root', str(repo), env=env)
+    assert result.returncode == 1, result.stdout
+    assert 'synthetic-baseline-grow' in result.stdout
+
+
+@pytest.mark.parametrize('payload', [
+    [],                                       # top-level payload is not an object
+    'not-an-object',
+    {'pull_request': 'not-an-object'},
+    {'pull_request': {'base': 'not-an-object'}},
+    {'pull_request': {'base': None}},
+    {'pull_request': {'base': {'sha': 5}}},
+    {'pull_request': {'base': {'sha': 'abc'}}},                      # too short
+    {'pull_request': {'base': {'sha': 'a' * 39}}},                   # 39 hex
+    {'pull_request': {'base': {'sha': 'z' * 40}}},                   # 40 non-hex
+    {'pull_request': {'base': {'sha': 'A' * 40 + ' '}}},             # 41 chars
+])
+def test_a_malformed_pull_request_object_fails_closed(payload, tmp_path):
+    """The growth guard refuses an unusable payload instead of raising."""
+    repo, _ = _growing_repo(tmp_path)
+    path = repo / 'event.json'
+    path.write_text(json.dumps(payload), encoding='utf-8')
+    env = {'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_PATH': str(path),
+           'GITHUB_BASE_REF': 'master'}
+    result = run_checker('--root', str(repo), env=env)
+    assert result.returncode == 1, result.stdout
+    # One payload-level violation, the fixed line, and no growth finding that
+    # would mean the guard had tried to resolve a base it never had.
+    assert 'public placeholder check: 1 violations' in result.stdout, result.stdout
+    assert 'pull-request payload missing or unreadable' in result.stdout
+    assert 'baseline growth without review label' not in result.stdout
+    assert 'Traceback' not in result.stderr
+
+
+def test_an_uppercase_base_sha_is_accepted(tmp_path):
+    """Git accepts uppercase ids, so the guard must not read one as missing."""
+    repo, base_sha = _growing_repo(tmp_path)
+    env = _label_event(repo, [{'name': 'synthetic-baseline-grow'}], base_sha.upper())
+    assert run_checker('--root', str(repo), env=env).returncode == 0
+
+
+def test_real_growth_passes_only_with_the_review_label(tmp_path):
+    """The same growth fails without the label and passes with it."""
+    repo, base_sha = _growing_repo(tmp_path)
+    without = run_checker('--root', str(repo), env=_label_event(repo, [], base_sha))
+    assert without.returncode == 1, without.stdout
+    assert 'synthetic-baseline-grow' in without.stdout
+    with_label = run_checker('--root', str(repo),
+                             env=_label_event(repo, [{'name': 'synthetic-baseline-grow'}], base_sha))
+    assert with_label.returncode == 0, with_label.stdout
+
+
+def test_the_review_label_present_in_the_payload_passes(tmp_path):
+    repo, base_sha = _growing_repo(tmp_path)
+    env = _label_event(repo, [{'name': 'synthetic-baseline-grow'}], base_sha)
+    assert run_checker('--root', str(repo), env=env).returncode == 0

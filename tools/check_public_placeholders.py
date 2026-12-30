@@ -143,6 +143,23 @@ def forbidden_findings(root, values):
                 yield display, lineno, '<forbidden-identifier>', 'forbidden-id'
 
 
+def review_labels(pr):
+    """Review label names from the pull-request payload.
+
+    Only a well-formed list of objects with a string ``name`` can grant review:
+    a string where the list belongs, a null entry, or a name that is not a
+    string yields nothing, so malformed metadata refuses the growth instead of
+    crashing the check or passing it. The payload is the only source: a rerun
+    replays the payload saved with the original event, so the label has to be
+    present when the run starts (see docs/synthetic-personas.md).
+    """
+    raw = pr.get('labels') if isinstance(pr, dict) else None
+    if not isinstance(raw, list):
+        return set()
+    return {entry['name'] for entry in raw
+            if isinstance(entry, dict) and isinstance(entry.get('name'), str)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--root', default='.')
@@ -206,8 +223,19 @@ def main():
                 event = json.loads(Path(event_path).read_text(encoding='utf-8'))
             except (OSError, json.JSONDecodeError):
                 event = {}
-        pr = event.get('pull_request') or {}
-        base_sha = (pr.get('base') or {}).get('sha')
+        if not isinstance(event, dict):
+            # A top-level payload that is not an object carries no base and no
+            # labels; treat it as unreadable rather than raising.
+            event = {}
+        pr = event.get('pull_request')
+        if not isinstance(pr, dict):
+            pr = {}
+        base = pr.get('base')
+        raw_sha = base.get('sha') if isinstance(base, dict) else None
+        # A base that is not a full commit id cannot be resolved; treat it as
+        # missing rather than handing it to git.
+        base_sha = raw_sha.lower() if isinstance(raw_sha, str) and (
+            len(raw_sha) in (40, 64) and all(c in '0123456789abcdefABCDEF' for c in raw_sha)) else None
         if not base_sha:
             print('baseline growth guard: pull-request payload missing or unreadable')
             growth_violations += 1
@@ -250,29 +278,45 @@ def main():
                 now_known = {(e['file'], e['line'], e['value'], e['class'])
                              for e in baseline.get('findings', []) + baseline.get('allowlist', [])}
                 grown = sorted(now_known - base_known)
-                labels = {l.get('name') for l in pr.get('labels') or []}
+                labels = review_labels(pr)
                 if grown and 'synthetic-baseline-grow' not in labels:
                     growth_violations += len(grown)
                     for f, n, v, c in grown:
                         print(f'baseline growth without review label: {f}:{n}: {c} {v}')
                     print('baseline additions in a PR require the '
                           "'synthetic-baseline-grow' label (owner-reviewed)")
-    values = forbidden_values()
+    # A list whose every entry is refused is not an unset list, and a value made only of
+    # separators is not a supplied list: the notices below have to tell those three states
+    # apart, or the log blames a missing secret for a broken one and a separator-only value
+    # passes the required check without scanning anything.
+    raw = os.environ.get('FORBIDDEN_IDENTIFIERS', '')
+    entries = forbidden_values()
+    values = list(entries)
     short_values = [v for v in values if len(v) < MIN_FORBIDDEN_LENGTH]
     if short_values:
+        entry = 'entry' if len(short_values) == 1 else 'entries'
         print(f'::error::forbidden-identifier list has {len(short_values)} '
-              f'entry shorter than the {MIN_FORBIDDEN_LENGTH}-character minimum; '
+              f'{entry} shorter than the {MIN_FORBIDDEN_LENGTH}-character minimum; '
               'fix the secret')
         values = [v for v in values if len(v) >= MIN_FORBIDDEN_LENGTH]
+    refused_all = bool(entries) and not values
     forbidden = sorted(set(forbidden_findings(root, values))) if values else []
     for f, n, v, c in forbidden:
         print(f'forbidden identifier: {f}:{n}')
     if values:
         print(f'forbidden-identifier scan: evaluated; {len(forbidden)} findings')
     if not values:
-        print('::notice::forbidden-identifier list not supplied (FORBIDDEN_IDENTIFIERS unset); '
-              'skipped, expected only for fork pull requests and local runs')
-    missing_required = not values and os.environ.get('FORBIDDEN_IDENTIFIERS_REQUIRED') == 'true'
+        if refused_all:
+            print('::notice::forbidden-identifier list supplied but every entry was refused; '
+                  'nothing to scan, the rejected entries above are the failure')
+        elif raw.strip():
+            print('::notice::forbidden-identifier list supplied but holds no entries after '
+                  'splitting on commas and newlines; nothing to scan')
+        else:
+            print('::notice::forbidden-identifier list not supplied (FORBIDDEN_IDENTIFIERS unset); '
+                  'skipped, expected only for fork pull requests and local runs')
+    missing_required = (not values and not refused_all
+                        and os.environ.get('FORBIDDEN_IDENTIFIERS_REQUIRED') == 'true')
     if missing_required:
         print('::error::required forbidden-identifier list is unavailable')
     violations = (int(missing_required) + int(bool(short_values)) + len(bad) + len(stale)

@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import http.client
 import io
 import json
 import tempfile
@@ -185,6 +186,13 @@ class PrimaryDuplicates(unittest.TestCase):
             # Unknown keys take precedence even if results is missing or is not a list.
             (account2, {"synthetic_sensitive": "raw-response-marker"}, "ENVELOPE_KEYS"),
             (account2, {"synthetic_sensitive": "raw-response-marker", "results": False}, "ENVELOPE_KEYS"),
+            # #950: an unrecognized key first, a known technical name after it. The report must
+            # describe the first key ('other' and its coarse type), not the known one behind it.
+            (account2, {"synthetic_sensitive": "raw-response-marker",
+                        "pagination": {"internal": "raw-response-marker"}, "results": []}, "ENVELOPE_KEYS"),
+            (account2, {"synthetic_sensitive": {"nested": "raw-response-marker"},
+                        "status": None, "results": []}, "ENVELOPE_KEYS"),
+            (account2, {"synthetic_sensitive": True, "has_more": False, "results": []}, "ENVELOPE_KEYS"),
             (account2, {}, "ENVELOPE_RESULTS_LIST"),
             (account2, {"results": "raw-response-marker"}, "ENVELOPE_RESULTS_LIST"),
             (account2, {**full_routes()[account2], "results": [{"id": "invalid-external-id", "title": "private-title"}]}, "ROW_FIELDS"),
@@ -224,14 +232,33 @@ class PrimaryDuplicates(unittest.TestCase):
                         if label:
                             expected["validation_rule"] = rule
                             if rule == "ENVELOPE_KEYS":
-                                known = {"synthetic_sensitive": ("other", "string"),
-                                         "pagination": ("pagination", "object"),
-                                         "has_more": ("has_more", "boolean"),
-                                         "per_page": ("per_page", "number"),
-                                         "links": ("links", "array"), "status": ("status", "null")}
-                                key, kind = known[next(k for k in replacement if k != "results")]
-                                expected["envelope_key"] = {"name": key, "type": kind}
+                                # #950: the shape reported is the FIRST unexpected key in
+                                # response order, so a known technical name later in the same
+                                # envelope must not be the one that gets reported. The expected
+                                # value is computed from that first key rather than hand-mapped.
+                                first_key = next(k for k in replacement if k != "results")
+                                names = {"pagination": "pagination", "has_more": "has_more",
+                                         "per_page": "per_page", "links": "links",
+                                         "status": "status"}
+                                kinds = {str: "string", int: "number", float: "number",
+                                         bool: "boolean", dict: "object", list: "array",
+                                         type(None): "null"}
+                                expected["envelope_key"] = {
+                                    "name": names.get(first_key, "other"),
+                                    "type": kinds[type(replacement[first_key])]}
                         self.assertEqual(fields, expected)
+                        if not label:
+                            # #944: the detail-enabled, validation-rule-disabled case is the
+                            # contract of its own. Pin the three existing fields and the absence
+                            # of the opt-in field explicitly instead of leaning on dict equality.
+                            self.assertEqual(set(fields), {'response_class', 'http_status', 'get_attempt'})
+                            self.assertEqual(fields['response_class'], 'LIST_VALIDATION')
+                            self.assertEqual(fields['http_status'], 200)
+                            # type() rather than isinstance(): bool subclasses int, and a True
+                            # would pass isinstance while not being a call count.
+                            self.assertIs(type(fields['get_attempt']), int)
+                            self.assertNotIn('validation_rule', fields)
+                            self.assertNotIn('envelope_key', fields)
                     else:
                         self.assertIsNone(fields)
                     for fragment in ("raw-response-marker", "invalid-external-id", "private-title", "synthetic_sensitive", UNRELATED_URL):
@@ -360,6 +387,55 @@ class PrimaryDuplicates(unittest.TestCase):
                     else:
                         self.assertNotIn('failure_stage', result)
 
+    def test_setup_and_finalization_stages_are_labelled_through_the_validator(self):
+        # #940: SETUP and FINALIZATION are stage labels too, and FINALIZATION now goes through
+        # the same validator as the transitions inside reconcile().
+        secret_error = 'synthetic setup error, not for evidence'
+        raw = r.gate.canonical(config_data()).decode()
+        for stage, enable in (('SETUP', False), ('SETUP', True), ('FINALIZATION', False),
+                              ('FINALIZATION', True)):
+            with self.subTest(stage=stage, enable=enable), tempfile.TemporaryDirectory() as root:
+                sealed = {}
+                env = {'RECONCILE_CONFIG_JSON': raw, 'RECONCILE_CONFIG_SHA256': digest(raw),
+                       'RECONCILE_OUTPUT_DIR': str(Path(root)/'out'), 'GITHUB_RUN_ID': '42',
+                       'GITHUB_SHA': 'b'*40}
+                ticks = iter([0, 0] + [400] * 20)
+
+                def clock_after_setup(ticks=ticks):
+                    return next(ticks)
+
+                def failing_factory(*_):
+                    raise RuntimeError(secret_error)
+
+                expected_error = RuntimeError if stage == 'SETUP' else r.gate.Blocked
+                with patch.object(r, 'envelope'), patch.object(r.primary, 'admission'), \
+                        self.assertRaises(expected_error):
+                    r.execute(env, None, clock=clock_after_setup if stage == 'FINALIZATION' else (lambda: 0),
+                              factory=failing_factory if stage == 'SETUP' else (lambda c, t: Fake(full_routes())),
+                              seal=lambda _, value, path, sink=sealed: sink.update({path.name: r.gate.canonical(value)}),
+                              include_failure_stage=enable)
+                evidence = sealed['source-duplicates.age']
+                self.assertNotIn(secret_error.encode(), evidence)
+                result = json.loads(evidence)
+                self.assertEqual(result['phase'], 'UNKNOWN')
+                if enable:
+                    self.assertEqual(result['failure_stage'], stage)
+                else:
+                    self.assertNotIn('failure_stage', result)
+                if stage == 'SETUP':
+                    self.assertEqual(result['calls'], 0)
+
+    def test_diagnostic_runs_are_marked_in_the_actions_list_without_evidence(self):
+        # #940: a fixed indicator distinguishes a diagnostic run from a default run, and the
+        # display name still carries no stage, source identifier or config content.
+        root = Path(__file__).resolve().parents[1]
+        flow = yaml.safe_load((root / r.WORKFLOW).read_text())
+        run_name = flow['run-name']
+        self.assertIn('include_failure_stage', run_name)
+        self.assertIn('[diagnostics]', run_name)
+        for forbidden in ('failure_stage }}', 'outcome', 'source_url', 'description'):
+            self.assertNotIn(forbidden, run_name)
+
     def test_account_failure_diagnostics_are_opt_in_bounded_and_sealed_only(self):
         secret = 'synthetic private error, not for evidence'
         last = r.page_route(r.ACCOUNT_LIST, 2)
@@ -374,6 +450,8 @@ class PrimaryDuplicates(unittest.TestCase):
 
         for variant, expected in (("http", ('HTTP_ERROR', 403, 5)),
                                   ("transport", ('TRANSPORT', None, 5)),
+                                  # #942: a protocol-level failure is a transport failure.
+                                  ("truncated", ('TRANSPORT', None, 5)),
                                   ("redirect", ('REDIRECT_BLOCKED', 302, 5)),
                                   ("json", ('INVALID_JSON', 200, 5)),
                                   ("listing", ('LIST_VALIDATION', 200, 5)),
@@ -396,6 +474,8 @@ class PrimaryDuplicates(unittest.TestCase):
                                     raise r.RedirectBlocked(302)
                                 if variant == 'transport':
                                     raise urllib.error.URLError(secret)
+                                if variant == 'truncated':
+                                    raise http.client.IncompleteRead(secret.encode())
                                 if variant == 'json':
                                     return Response(secret.encode())
                                 if variant == 'listing':
@@ -413,7 +493,8 @@ class PrimaryDuplicates(unittest.TestCase):
                         if variant == 'good':
                             self.assertTrue(execute_case(Opener()))
                         else:
-                            with self.assertRaises((r.gate.Blocked, urllib.error.URLError, json.JSONDecodeError)):
+                            with self.assertRaises((r.gate.Blocked, urllib.error.URLError,
+                                                    http.client.HTTPException, json.JSONDecodeError)):
                                 execute_case(Opener())
                     self.assertEqual(sealed['preflight.age'], b'{"preflight":true}')
                     evidence = sealed['source-duplicates.age']; report = json.loads(evidence)
@@ -430,6 +511,58 @@ class PrimaryDuplicates(unittest.TestCase):
                             ('response_class', 'http_status', 'get_attempt'), expected, strict=True)))
                     else:
                         self.assertNotIn('account_failure_detail', report)
+
+    def test_expiry_between_account_pages_reports_the_attempt_that_did_not_happen(self):
+        # #942: the deadline passing between two account-list pages must report the GET that was
+        # never attempted - null status and null ordinal from the pre-request reset - and must
+        # not send that GET.
+        raw = r.gate.canonical(config_data()).decode()
+        sealed = {}
+        opened = []
+        state = {'expired': False}
+        routes = full_routes()
+
+        class Response:
+            status = 200
+
+            def __init__(self, value):
+                self.value = value
+                self.headers = {}
+
+            def read(self, limit=-1):
+                return self.value
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        class Opener:
+            def open(self, req, timeout):
+                route = req.full_url.removeprefix('https://www.geni.com')
+                opened.append(route)
+                if route == r.page_route(r.ACCOUNT_LIST, 1):
+                    state['expired'] = True
+                return Response(r.gate.canonical(routes[route]))
+
+        env = {'RECONCILE_CONFIG_JSON': raw, 'RECONCILE_CONFIG_SHA256': digest(raw),
+               'RECONCILE_OUTPUT_DIR': str(Path(tempfile.mkdtemp())/'out'),
+               'GITHUB_RUN_ID': '42', 'GITHUB_SHA': 'b'*40}
+        with patch.object(r, 'envelope'), patch.object(r.primary, 'admission'), \
+                self.assertRaises(r.gate.Blocked):
+            r.execute(env, None, clock=lambda: 0, include_failure_stage=True,
+                      include_account_failure_detail=True,
+                      factory=lambda c, t: r.Reader(c, t, opener=Opener(), sleep=lambda _: None,
+                                                    wallclock=lambda: 400 if state['expired'] else 0),
+                      seal=lambda _, value, path: sealed.update({path.name: r.gate.canonical(value)}))
+        report = json.loads(sealed['source-duplicates.age'])
+        self.assertEqual(report['failure_stage'], 'ACCOUNT_LIST')
+        self.assertEqual(report['account_failure_detail'],
+                         {'response_class': 'NOT_ATTEMPTED', 'http_status': None, 'get_attempt': None})
+        self.assertEqual(report['calls'], len(opened))
+        self.assertIn(r.page_route(r.ACCOUNT_LIST, 1), opened)
+        self.assertNotIn(r.page_route(r.ACCOUNT_LIST, 2), opened)
 
     def test_account_detail_requires_explicit_stage_opt_in_before_any_read(self):
         with patch.object(r, 'envelope') as envelope, self.assertRaisesRegex(
@@ -469,6 +602,11 @@ class PrimaryDuplicates(unittest.TestCase):
                 self.assertEqual(r.main(), 1)
             self.assertEqual(execute.call_args.kwargs, {'include_failure_stage': True,
                 'include_account_failure_detail': True, 'include_validation_rule': value == 'true'})
+            # #944: with the input unset, the production entry point must hand execute a plain
+            # False, never a None it would have to interpret, and never True.
+            received = execute.call_args.kwargs['include_validation_rule']
+            if value is None:
+                self.assertIs(received, False)
             log.assert_called_once_with('primary source duplicate read stopped; outcome unknown; no writes')
 
     def test_production_entry_point_maps_each_diagnostic_flag_independently(self):
@@ -541,6 +679,19 @@ class PrimaryDuplicates(unittest.TestCase):
                 'environments/secondary-readonly-evidence/deployment-branch-policies':
                   {'total_count': 1, 'branch_policies': [{'name': 'master', 'type': 'branch'}]}}
         r.envelope(e, lambda p: paths[p])
+        # #940: the diagnostic run title carries the workflow's marker, and envelope() has to
+        # accept exactly that title for a diagnostic run and refuse it for a default one.
+        marked = 'primary-duplicates [diagnostics]:' + 'b'*64 + ':' + 'a'*40
+        with self.assertRaises(r.gate.Blocked):
+            r.envelope(e, lambda p: (paths[p] | {'display_title': marked})
+                       if p == 'actions/runs/22' else paths[p])
+        diagnostic = paths['actions/runs/22'] | {'display_title': marked}
+        r.envelope(e, lambda p: diagnostic if p == 'actions/runs/22' else paths[p], diagnostics=True)
+        for title in ('primary-duplicates:' + 'b'*64 + ':' + 'a'*40,
+                      'primary-duplicates [diagnostics]:' + 'b'*64 + ':' + 'c'*40):
+            with self.subTest(title=title), self.assertRaises(r.gate.Blocked):
+                r.envelope(e, lambda p, title=title: (paths[p] | {'display_title': title})
+                           if p == 'actions/runs/22' else paths[p], diagnostics=True)
         for key, value in [('GITHUB_RUN_ATTEMPT','2'), ('GITHUB_REF','refs/heads/other'),
                            ('RECONCILE_CONFIG_SHA256','c'*64), ('GITHUB_TRIGGERING_ACTOR','someone')]:
             with self.subTest(key=key), self.assertRaises(r.gate.Blocked):
