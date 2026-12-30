@@ -1,6 +1,7 @@
 import hashlib
 import http.client
 import urllib.error
+from typing import ClassVar
 
 import pytest
 
@@ -174,7 +175,8 @@ def _status_fixture(monkeypatch, tmp_path, p):
 
 
 @pytest.mark.parametrize(('failure', 'expected'), [
-    ('protocol', 'transport'),
+    ('protocol-open', 'transport'),
+    ('protocol-read', 'transport'),
     ('json', 'transport-or-json'),
 ])
 def test_transport_failure_keeps_a_fixed_value_free_status(monkeypatch, tmp_path, failure, expected):
@@ -188,12 +190,33 @@ def test_transport_failure_keeps_a_fixed_value_free_status(monkeypatch, tmp_path
     secret = 'ZZtruncatedsecret'
     opened = []
 
+    class Response:
+        status = 200
+        headers: ClassVar[dict] = {}
+
+        def read(self, limit=-1):
+            # #976 review: the realistic protocol failure happens after the response opened,
+            # inside read(), not before open() returns.
+            raise http.client.IncompleteRead(secret.encode())
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    class Garbage(Response):
+        def read(self, limit=-1):
+            return secret.encode()
+
     class Opener:
         def open(self, request, timeout):
             opened.append(request.full_url)
-            if failure == 'protocol':
+            if failure == 'protocol-open':
                 raise http.client.IncompleteRead(secret.encode())
-            raise ValueError(secret)
+            if failure == 'protocol-read':
+                return Response()
+            return Garbage()
 
     def factory(c, token, **kwargs):
         return transport(c, token, wall=lambda: 100, monotonic=lambda: 10, sleep=lambda _: None,
