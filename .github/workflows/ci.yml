@@ -4,6 +4,11 @@ on:
   push:
     branches: [master]
   pull_request:
+    # Label events are in the list so that adding the owner-reviewed
+    # 'synthetic-baseline-grow' label re-runs CI on a fresh payload: a rerun of
+    # the failed job replays the payload saved with the original event, which
+    # cannot contain a label added later (#875).
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   schedule:
     # Weekly full suite: Sunday 06:00 Israel winter time (04:00 UTC;
     # runs 07:00 IDT in summer).

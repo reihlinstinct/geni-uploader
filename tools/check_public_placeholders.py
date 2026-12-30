@@ -143,6 +143,23 @@ def forbidden_findings(root, values):
                 yield display, lineno, '<forbidden-identifier>', 'forbidden-id'
 
 
+def review_labels(pr):
+    """Review label names from the pull-request payload.
+
+    Only a well-formed list of objects with a string ``name`` can grant review:
+    a string where the list belongs, a null entry, or a name that is not a
+    string yields nothing, so malformed metadata refuses the growth instead of
+    crashing the check or passing it. The payload is the only source: a rerun
+    replays the payload saved with the original event, so the label has to be
+    present when the run starts (see docs/synthetic-personas.md).
+    """
+    raw = pr.get('labels') if isinstance(pr, dict) else None
+    if not isinstance(raw, list):
+        return set()
+    return {entry['name'] for entry in raw
+            if isinstance(entry, dict) and isinstance(entry.get('name'), str)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--root', default='.')
@@ -250,7 +267,7 @@ def main():
                 now_known = {(e['file'], e['line'], e['value'], e['class'])
                              for e in baseline.get('findings', []) + baseline.get('allowlist', [])}
                 grown = sorted(now_known - base_known)
-                labels = {l.get('name') for l in pr.get('labels') or []}
+                labels = review_labels(pr)
                 if grown and 'synthetic-baseline-grow' not in labels:
                     growth_violations += len(grown)
                     for f, n, v, c in grown:

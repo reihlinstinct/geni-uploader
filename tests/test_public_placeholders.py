@@ -694,3 +694,70 @@ def test_forbidden_identifier_at_minimum_length_is_scanned(tmp_path):
     assert 'forbidden identifier: notes.md:1' in result.stdout
     assert 'forbidden-identifier scan: evaluated; 1 findings' in result.stdout
     assert value not in result.stdout
+
+
+# --- review-label qualification (#875) -----------------------------------
+
+def _label_event(repo, labels, base_sha, drop=False):
+    payload = {'pull_request': {'base': {'sha': base_sha}}}
+    if not drop:
+        payload['pull_request']['labels'] = labels
+    path = repo / 'event.json'
+    path.write_text(json.dumps(payload), encoding='utf-8')
+    return {'GITHUB_ACTIONS': 'true', 'GITHUB_EVENT_PATH': str(path),
+            'GITHUB_BASE_REF': 'master'}
+
+
+def _growing_repo(tmp_path):
+    """A repo whose staged baseline is growth over the base commit."""
+    repo = make_repo(tmp_path, {'a.md': 'id 000000000\n'})
+    subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
+    commit_all(repo, 'base')
+    base_sha = _head(repo)
+    run_checker('--root', str(repo), '--write-baseline')
+    subprocess.run(['git', 'add', '.'], cwd=repo, check=True)
+    return repo, base_sha
+
+
+def test_ci_reruns_on_label_events():
+    """Adding the review label has to reach CI without a rerun of the old event."""
+    text = (ROOT / '.github' / 'workflows' / 'ci.yml').read_text(encoding='utf-8')
+    block = text.split('pull_request:', 1)[1].split('schedule:', 1)[0]
+    types = block.split('types:', 1)[1].split(']', 1)[0]
+    names = {item.strip() for item in types.strip(' [').split(',')}
+    assert {'opened', 'synchronize', 'reopened', 'labeled', 'unlabeled'} <= names
+
+
+@pytest.mark.parametrize('labels, drop', [
+    (None, True),                            # field absent
+    ('synthetic-baseline-grow', False),      # a string where the list belongs
+    ([None], False),                         # null entry
+    ([{}], False),                           # object without a name
+    ([{'name': 5}], False),                  # non-string name
+    ([{'name': ['synthetic-baseline-grow']}], False),
+])
+def test_malformed_label_metadata_never_grants_review(labels, drop, tmp_path):
+    """Fail closed: bad metadata refuses the growth, it does not crash or pass."""
+    repo, base_sha = _growing_repo(tmp_path)
+    env = _label_event(repo, labels, base_sha, drop=drop)
+    result = run_checker('--root', str(repo), env=env)
+    assert result.returncode == 1, result.stdout
+    assert 'synthetic-baseline-grow' in result.stdout
+    assert 'Traceback' not in result.stderr
+
+
+def test_a_stale_payload_cannot_be_rescued_by_the_environment(tmp_path):
+    """A rerun replays the saved payload; nothing else can supply the label."""
+    repo, base_sha = _growing_repo(tmp_path)
+    env = _label_event(repo, [], base_sha)
+    env['GITHUB_PR_LABELS'] = 'synthetic-baseline-grow'
+    env['PR_LABELS'] = 'synthetic-baseline-grow'
+    result = run_checker('--root', str(repo), env=env)
+    assert result.returncode == 1, result.stdout
+    assert 'synthetic-baseline-grow' in result.stdout
+
+
+def test_the_review_label_present_in_the_payload_passes(tmp_path):
+    repo, base_sha = _growing_repo(tmp_path)
+    env = _label_event(repo, [{'name': 'synthetic-baseline-grow'}], base_sha)
+    assert run_checker('--root', str(repo), env=env).returncode == 0
