@@ -222,6 +222,19 @@ def test_429_without_rate_headers_still_records_a_cooldown(monkeypatch, tmp_path
         g.ensure_rate_budget(MANIFEST, g.load_status(str(manifest)))
 
 
+def test_restore_paces_at_the_recorded_rate():
+    """A restored window paces from the first call, not at the default interval."""
+    g.rate_restore({"rate": {"limit": 10, "window": 60, "remaining": 8,
+                             "reset_at": None}})
+    assert g._RATE["min_interval"] == pytest.approx(6.0)
+
+
+def test_remaining_is_recorded_without_the_window_header():
+    """A response can carry the remaining count without the window header."""
+    g._update_rate(Headers({"X-API-Rate-Remaining": "3"}))
+    assert g._RATE["remaining"] == 3
+
+
 def test_partly_spent_window_is_checked():
     g._update_rate(Headers({"X-API-Rate-Limit": "10", "X-API-Rate-Window": "60",
                             "X-API-Rate-Remaining": "5"}))
