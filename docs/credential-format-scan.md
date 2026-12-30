@@ -63,13 +63,20 @@ description, never a value.
 - The PEM lookahead steps over armor header lines (`Key: value`) without
   counting them, so there is no bound on how many of them may sit between the
   header and the key material: an armored block whose armor section is long is
-  still found, while any other line in between ends the lookahead.
+  still found. Two other non-empty lines may also sit in between, and material
+  on the third is still a finding; a fourth ends the lookahead, and a line
+  starting with five dashes ends it at once.
 - The scan is pattern-only. A credential in an unfamiliar format, an encoded
   copy, a credential split across lines, or one already in git history is not
-  detected here. The PEM heuristic also accepts any base64-shaped run of 32 or
-  more characters close behind a header, so a 64-character hex digest in that
-  position would be reported as a finding.
+  detected here. The PEM heuristic also accepts a whole line of 32 or more
+  base64 characters behind a header, so a 64-character hex digest alone on such
+  a line would be reported as a finding. The material must be the whole stripped
+  line: a key pasted as `key=<material>`, inside a JSON or YAML value, or with a
+  space inside the line is not found.
 - Detection is not remediation. A finding means the value must be rotated and
   the tree cleaned; deleting the line alone leaves the value in history.
+- The walk skips `.git` directories and never follows symlinks or special
+  files. It stops after 20,000 files and reports `not evaluated` rather than a
+  partial result.
 - No workflow dispatches, credentials or hosted runs are involved. The check is
   read-only and stdlib-only.
