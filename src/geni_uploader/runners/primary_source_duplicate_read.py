@@ -387,7 +387,9 @@ def execute(env, get, *, clock=time.time, factory=Reader, seal=encrypt, include_
         if include_account_failure_detail:
             reader.account_diagnostics_enabled = True
         outcome = reconcile(c, reader, mark_stage=mark_stage)
-        stage = "FINALIZATION"
+        # The last transition goes through the same validator as the others, so a typo here
+        # cannot produce a stage label that FAILURE_STAGES does not allow.
+        mark_stage("FINALIZATION")
         gate.require(clock() < c['expires_at'])
     except Exception as exc:
         # Never preserve partial raw matches or claim absence on incomplete work.

@@ -1,5 +1,5 @@
 name: Protected primary source duplicate evidence (GET-only)
-run-name: 'primary-duplicates:${{ inputs.config_sha256 }}:${{ inputs.executor_sha }}'
+run-name: "primary-duplicates${{ inputs.include_failure_stage && ' [diagnostics]' || '' }}:${{ inputs.config_sha256 }}:${{ inputs.executor_sha }}"
 on:
   workflow_dispatch:
     inputs:
