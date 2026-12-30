@@ -11,24 +11,28 @@ Families (fixed, no configuration):
     (installation) or `ghr_`, followed by exactly 36 base62 characters.
   - `github-fine-grained`: `github_pat_`, 22 base62 characters, `_`, then 59
     base62 characters.
-  - `pem-private-key`: a `-----BEGIN ... PRIVATE KEY-----` header followed
-    within the next three non-empty lines by at least 32 characters of base64
-    key material. A bare header, or a header followed by a non-base64
-    placeholder such as `synthetic-test-key`, is not a finding: the header
-    alone carries no secret and the repository documents the format.
+  - `pem-private-key`: a `-----BEGIN ... PRIVATE KEY-----` header, including
+    the armored `PGP PRIVATE KEY BLOCK` form, followed within the next three
+    non-empty lines by at least 32 characters of base64 key material. Armor
+    header lines (`Key: value`) are stepped over. A bare header, or a header
+    followed by a non-base64 placeholder such as `synthetic-test-key`, is not a
+    finding: the header alone carries no secret and the repository documents
+    the format. Every match on a line is counted, so two tokens of one family
+    on one line are two findings.
 
 Output is value-free by construction: a finding is `PATH:LINE:FAMILY` with
 `--findings`, and the default result line carries only the count. The matched
 text is never printed, never logged and never put into an exception message,
-including on the error path (an unreadable file reports its path and stops).
-A path that itself looks like a credential is shown as `<file #N>`, its 1-based
-position in sorted path order, the same convention the private-term scanner
-uses.
+including on the error path, which reports a fixed reason and no path. A path
+that itself looks like a credential is shown as `<file #N>`, its 1-based
+position in globally sorted relative-path order, the same convention the
+private-term scanner uses.
 
-Usage:
+Symlinks and special files are skipped, never followed. Usage:
   python tools/check_credentials.py [--root DIR] [--findings]
-Exit 0 clean, 1 findings, 2 not evaluated (unreadable file, symlink, special
-file, or a root that is not a directory). Standard library only.
+Exit 0 clean, 1 findings, 2 not evaluated: the root is not a directory, a
+directory could not be listed, a path could not be inspected, a file could not
+be read, or the file cap was exceeded. Standard library only.
 """
 
 from __future__ import annotations
@@ -47,8 +51,9 @@ PEM_LOOKAHEAD = 3
 GITHUB_CLASSIC = re.compile(r'(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36}(?![A-Za-z0-9])')
 GITHUB_FINE_GRAINED = re.compile(
     r'(?<![A-Za-z0-9])github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}(?![A-Za-z0-9])')
-PEM_HEADER = re.compile(r'-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----')
+PEM_HEADER = re.compile(r'-----BEGIN (?:PGP )?(?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----')
 PEM_MATERIAL = re.compile(r'[A-Za-z0-9+/]{32,}={0,2}')
+ARMOR_HEADER = re.compile(r'[A-Za-z][A-Za-z0-9-]*: .*')
 
 FAMILIES = ('github-token', 'github-fine-grained', 'pem-private-key')
 
@@ -66,7 +71,7 @@ def _pem_finding(lines, index):
     seen = 0
     for line in lines[index + 1:]:
         stripped = line.strip()
-        if not stripped:
+        if not stripped or ARMOR_HEADER.fullmatch(stripped):
             continue
         if stripped.startswith('-----'):
             return False
@@ -82,11 +87,11 @@ def scan_text(text):
     """Yield (line_number, family) for one file's decoded text, in order."""
     lines = _lines(text)
     for number, line in enumerate(lines, start=1):
-        if GITHUB_CLASSIC.search(line):
+        for _ in GITHUB_CLASSIC.finditer(line):
             yield number, 'github-token'
-        if GITHUB_FINE_GRAINED.search(line):
+        for _ in GITHUB_FINE_GRAINED.finditer(line):
             yield number, 'github-fine-grained'
-        for match in PEM_HEADER.finditer(line):
+        for _ in PEM_HEADER.finditer(line):
             if _pem_finding(lines, number - 1):
                 yield number, 'pem-private-key'
                 break
@@ -103,7 +108,11 @@ def _relative_files(root):
     if not os.path.isdir(root):
         raise Stop('root is not a directory')
     out = []
-    for base, dirs, files in os.walk(root):
+
+    def failed(error):
+        raise Stop('a directory could not be listed')
+
+    for base, dirs, files in os.walk(root, onerror=failed):
         dirs[:] = sorted(d for d in dirs if d != '.git')
         for name in sorted(files):
             path = os.path.join(base, name)
@@ -118,6 +127,7 @@ def _relative_files(root):
             out.append((path, os.path.relpath(path, root)))
             if len(out) > MAX_FILES:
                 raise Stop('file cap exceeded')
+    out.sort(key=lambda item: item[1])
     return out
 
 
