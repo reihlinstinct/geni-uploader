@@ -32,8 +32,13 @@ nobody verified it for this doc.
     byte-identical to the repo files") compares the sha256 of every Dockerfile `COPY`
     destination, including `/opt/geni_upload.py`, with the repo file at build time.
   - Release descriptor: `tools/image_provenance.py` checks a descriptor that lists a
-    sha256 per COPY destination (`docs/image-release.md`). No descriptor is committed
-    for the current pin (that doc's "Limits"), so the strict check does not run in CI yet.
+    sha256 per COPY destination. The qualified release's descriptor is committed at
+    `docs/image-release.json` (that doc's "Qualified release"), and the strict check
+    runs in CI: `tests/test_image_provenance.py` verifies the shipped descriptor against
+    the `IMAGE` pin, every COPY source in the tree and the descriptor's revision, and
+    `publish-image.yml` runs the same tool before it publishes. What the check does not
+    cover is in that doc's "Limits": the registry bytes are not re-verified offline, and
+    changing a baked source needs a new qualified image and descriptor.
   - Digest pins: `.github/workflows/geni-upload.yml` runs one `IMAGE` pinned by digest;
     `src/geni_uploader/runners/protected_source_approval.py` carries the same digest as
     its own `IMAGE` constant. Whether a test ties the two together: not checked.
@@ -276,5 +281,8 @@ execution approval.
 5. Should `geni_offline` (`test_offline_zero_network.py`) also forbid the new
    `upload_*` modules? Not checked whether the current rule already covers them.
 6. Does master's copy of the file currently equal the bytes in the pinned image?
-   Not checked; no descriptor is committed for the current pin.
+   That is what the committed descriptor answers: `tools/image_provenance.py` hashes
+   every Dockerfile COPY source in the tree against `docs/image-release.json` and fails
+   as stale on any difference, which `tests/test_image_provenance.py` runs in CI. Not
+   re-checked by hand here.
 7. Module names and the seams in section 1 (`list_tagged`, `label`, `durable_upload`).

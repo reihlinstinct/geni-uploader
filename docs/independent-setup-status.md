@@ -52,12 +52,16 @@ used by the project's source workflow is its `IMAGE` value in
 as a replacement. Read the current value rather than copying a digest from an
 old conversation or assuming current source is already baked into that image.
 
-The publishing workflow can emit an `image-release-descriptor` artifact and step
+The publishing workflow emits an `image-release-descriptor` artifact and step
 summary that bind image files to a source revision. The tools and limits are in
-[image release provenance](image-release.md). At this status check there is no
-committed descriptor for the current workflow pin, and no latest GitHub Release
-was returned. Thus there is **not yet a stable, verified release-catalog link**
-connecting the current pin to all reviewed source bytes.
+[image release provenance](image-release.md). The descriptor for the current
+workflow pin is committed at [`docs/image-release.json`](image-release.json) (see
+that doc's "Qualified release"), and CI enforces it: `tests/test_image_provenance.py`
+runs the strict check against the pin, every baked file and the descriptor's
+revision. What is still missing is a **release-catalog link**: the descriptor is a
+repository file, not a GitHub Release, so there is still no tagged release page
+tying the pin to those bytes, and the registry bytes themselves are not re-read
+offline (that doc's "Limits").
 
 `podman inspect` checks the pulled image's reported digest/architecture; it does
 not by itself prove the intended reviewed code is inside. Do not describe the
