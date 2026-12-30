@@ -44,6 +44,19 @@ defaulting to the repository containing the tool) exits 1 on the first mismatch:
 
 Messages name paths and reasons, never file contents or token values.
 
+## Publishing a change to a baked source
+
+Rule 4 is what a rebuild exists to clear: while a change to a baked file waits
+for its image, the descriptor still describes the old bytes and the check fails
+with "the image is stale". `publish-image` therefore runs its pre-build guard
+with `--allow-stale-image`, which downgrades **only** rule 4 to a note
+(`stale against the descriptor, allowed for a rebuild: <src> differs from
+<dest>`) and keeps every other rule, including the descriptor-versus-
+`engine_revision` proof. Nothing is excused after the build: the byte check
+compares every `COPY` destination inside the built image with the repo file and
+fails on any difference, and the descriptor it emits records the new revision
+and hashes.
+
 ## Tests
 
 `tests/test_image_provenance.py` builds synthetic repositories in a temporary git repo.

@@ -185,11 +185,18 @@ def check(
     allow_missing_revision: bool = False,
     *,
     check_pin: bool = True,
+    allow_stale_image: bool = False,
 ) -> list[str]:
     """Raise ProvenanceError on the first mismatch; return value-free notes on success.
 
     ``check_pin=False`` is only for publish-image, which describes an image
     that is not pinned yet; every other check still runs.
+
+    ``allow_stale_image=True`` downgrades only the source-hash rule (4) to a
+    note. It is for publish-image's pre-build guard: a rebuild exists to change
+    baked sources, so that rule is expected to fail there. Every other rule
+    still runs, and the byte check on the built image plus the descriptor it
+    emits are what prove the new bytes.
     """
     desc = load_descriptor(descriptor_path)
     copies, entrypoint = dockerfile_layout((root / "Dockerfile").read_text(encoding="utf-8"))
@@ -219,6 +226,10 @@ def check(
         except OSError:
             raise ProvenanceError(f"COPY source {src} is missing") from None
         if actual != desc["files"][dest]:
+            if allow_stale_image:
+                notes.append(f"stale against the descriptor, allowed for a rebuild: "
+                             f"{src} differs from {dest}")
+                continue
             raise ProvenanceError(f"{src} differs from the image's {dest}: the image is stale")
 
     runs = workflow_runs(workflow)
@@ -247,9 +258,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("descriptor", type=Path)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--allow-missing-revision", action="store_true")
+    parser.add_argument("--allow-stale-image", action="store_true",
+                        help="note sources that differ from the descriptor instead of "
+                             "failing (publishing a rebuild)")
     args = parser.parse_args(argv)
     try:
-        notes = check(args.root, args.descriptor, args.allow_missing_revision)
+        notes = check(args.root, args.descriptor, args.allow_missing_revision,
+                      allow_stale_image=args.allow_stale_image)
     except ProvenanceError as exc:
         print(f"image provenance: FAIL: {exc}", file=sys.stderr)
         return 1

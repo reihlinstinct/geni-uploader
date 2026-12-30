@@ -300,7 +300,9 @@ def legacy_publish_guard():
     (None, 'image provenance: OK'),
     ('strict_root', 'root Dockerfile does not match'),
     ('missing_revision', 'root Dockerfile does not match'),
-    ('stale_root_copy', 'image is stale'),
+    # A stale baked source is the one state the guard must let through: it is
+    # exactly what a rebuild publishes (#999). It is reported, not failed.
+    ('stale_root_copy', 'allowed for a rebuild'),
     ('moved_descriptor_revision', 'descriptor revision differs'),
     ('changed_workflow_pin', 'IMAGE pin differs'),
 ])
@@ -328,5 +330,5 @@ def test_legacy_publisher_pre_docker_guard(repo, change, expected):
     elif change == 'changed_workflow_pin':
         (root / ip.WORKFLOW).write_text(tip.WORKFLOW.replace(DIGEST, NEW))
     result = subprocess.run(['bash', '-c', run], cwd=root, capture_output=True, text=True, check=False)
-    assert (result.returncode == 0) == (change is None)
+    assert (result.returncode == 0) == (change in (None, 'stale_root_copy'))
     assert expected in result.stdout + result.stderr

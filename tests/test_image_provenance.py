@@ -125,6 +125,31 @@ def test_engine_fix_merged_after_image_is_stale(repo):
     fails(root, desc, r"engine\.py differs .* stale")
 
 
+def test_stale_image_allowed_for_rebuild(repo):
+    root, rev = repo
+    desc = descriptor_for(root, rev)
+    (root / "engine.py").write_text("VERSION = 'zz-2-fixed'\n")
+    commit(root, "fix merged, image not rebuilt")
+    notes = ip.check(root, desc, allow_stale_image=True)
+    assert any("allowed for a rebuild" in n and "engine.py" in n for n in notes)
+    assert "engine_revision verified against local git objects" in notes
+
+
+def test_cli_allow_stale_image_exits_zero(repo, capsys):
+    root, rev = repo
+    desc = descriptor_for(root, rev)
+    (root / "engine.py").write_text("VERSION = 'zz-2-fixed'\n")
+    assert ip.main([str(desc), "--root", str(root), "--allow-stale-image"]) == 0
+    assert "allowed for a rebuild" in capsys.readouterr().out
+
+
+def test_allow_stale_image_still_requires_every_source(repo):
+    root, rev = repo
+    desc = descriptor_for(root, rev)
+    (root / "report.py").unlink()
+    fails(root, desc, r"COPY source report\.py is missing", allow_stale_image=True)
+
+
 def test_entrypoint_change_without_rebuild_is_stale(repo):
     root, rev = repo
     desc = descriptor_for(root, rev)
