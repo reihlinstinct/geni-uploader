@@ -1,5 +1,6 @@
 import copy
 import hashlib
+import http.client
 import io
 import json
 import tempfile
@@ -400,6 +401,8 @@ class PrimaryDuplicates(unittest.TestCase):
 
         for variant, expected in (("http", ('HTTP_ERROR', 403, 5)),
                                   ("transport", ('TRANSPORT', None, 5)),
+                                  # #942: a protocol-level failure is a transport failure.
+                                  ("truncated", ('TRANSPORT', None, 5)),
                                   ("redirect", ('REDIRECT_BLOCKED', 302, 5)),
                                   ("json", ('INVALID_JSON', 200, 5)),
                                   ("listing", ('LIST_VALIDATION', 200, 5)),
@@ -422,6 +425,8 @@ class PrimaryDuplicates(unittest.TestCase):
                                     raise r.RedirectBlocked(302)
                                 if variant == 'transport':
                                     raise urllib.error.URLError(secret)
+                                if variant == 'truncated':
+                                    raise http.client.IncompleteRead(secret.encode())
                                 if variant == 'json':
                                     return Response(secret.encode())
                                 if variant == 'listing':
@@ -439,7 +444,8 @@ class PrimaryDuplicates(unittest.TestCase):
                         if variant == 'good':
                             self.assertTrue(execute_case(Opener()))
                         else:
-                            with self.assertRaises((r.gate.Blocked, urllib.error.URLError, json.JSONDecodeError)):
+                            with self.assertRaises((r.gate.Blocked, urllib.error.URLError,
+                                                    http.client.HTTPException, json.JSONDecodeError)):
                                 execute_case(Opener())
                     self.assertEqual(sealed['preflight.age'], b'{"preflight":true}')
                     evidence = sealed['source-duplicates.age']; report = json.loads(evidence)
@@ -456,6 +462,58 @@ class PrimaryDuplicates(unittest.TestCase):
                             ('response_class', 'http_status', 'get_attempt'), expected, strict=True)))
                     else:
                         self.assertNotIn('account_failure_detail', report)
+
+    def test_expiry_between_account_pages_reports_the_attempt_that_did_not_happen(self):
+        # #942: the deadline passing between two account-list pages must report the GET that was
+        # never attempted - null status and null ordinal from the pre-request reset - and must
+        # not send that GET.
+        raw = r.gate.canonical(config_data()).decode()
+        sealed = {}
+        opened = []
+        state = {'expired': False}
+        routes = full_routes()
+
+        class Response:
+            status = 200
+
+            def __init__(self, value):
+                self.value = value
+                self.headers = {}
+
+            def read(self, limit=-1):
+                return self.value
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+        class Opener:
+            def open(self, req, timeout):
+                route = req.full_url.removeprefix('https://www.geni.com')
+                opened.append(route)
+                if route == r.page_route(r.ACCOUNT_LIST, 1):
+                    state['expired'] = True
+                return Response(r.gate.canonical(routes[route]))
+
+        env = {'RECONCILE_CONFIG_JSON': raw, 'RECONCILE_CONFIG_SHA256': digest(raw),
+               'RECONCILE_OUTPUT_DIR': str(Path(tempfile.mkdtemp())/'out'),
+               'GITHUB_RUN_ID': '42', 'GITHUB_SHA': 'b'*40}
+        with patch.object(r, 'envelope'), patch.object(r.primary, 'admission'), \
+                self.assertRaises(r.gate.Blocked):
+            r.execute(env, None, clock=lambda: 0, include_failure_stage=True,
+                      include_account_failure_detail=True,
+                      factory=lambda c, t: r.Reader(c, t, opener=Opener(), sleep=lambda _: None,
+                                                    wallclock=lambda: 400 if state['expired'] else 0),
+                      seal=lambda _, value, path: sealed.update({path.name: r.gate.canonical(value)}))
+        report = json.loads(sealed['source-duplicates.age'])
+        self.assertEqual(report['failure_stage'], 'ACCOUNT_LIST')
+        self.assertEqual(report['account_failure_detail'],
+                         {'response_class': 'NOT_ATTEMPTED', 'http_status': None, 'get_attempt': None})
+        self.assertEqual(report['calls'], len(opened))
+        self.assertIn(r.page_route(r.ACCOUNT_LIST, 1), opened)
+        self.assertNotIn(r.page_route(r.ACCOUNT_LIST, 2), opened)
 
     def test_account_detail_requires_explicit_stage_opt_in_before_any_read(self):
         with patch.object(r, 'envelope') as envelope, self.assertRaisesRegex(

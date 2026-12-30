@@ -1,5 +1,6 @@
 """Protected primary GET-only duplicate evidence, with no raw-page retention."""
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -113,6 +114,8 @@ class Reader:
             allowed.add('/api/' + oid + '?fields=' + DOC_FIELDS)
         diagnose = self.account_diagnostics_enabled and path.startswith(ACCOUNT_LIST + '?')
         if diagnose:
+            # Reset before anything can refuse this GET, so a failure between pages reports the
+            # attempt that did not happen instead of the previous page's outcome.
             self.account_diagnostic = ('NOT_ATTEMPTED', None, None)
         gate.require(method == 'GET' and body is None and path in allowed
                      and path not in self.seen and len(self.seen) < MAX_CALLS
@@ -124,6 +127,9 @@ class Reader:
         self.last = self.clock()
         request = urllib.request.Request('https://www.geni.com' + path,
                                         headers={'Authorization': 'Bearer ' + self.token}, method='GET')
+        # The ordinal in every account diagnostic is this run-wide GET counter, not an
+        # account-page number: it counts every GET the reader has made, so the same page number
+        # can carry a different ordinal in a different run.
         self.calls += 1
         status = None
         if diagnose:
@@ -149,7 +155,10 @@ class Reader:
             if diagnose:
                 self.account_diagnostic = ('HTTP_ERROR', http_status(exc.code), self.calls)
             raise gate.Blocked() from None
-        except OSError:
+        except (OSError, http.client.HTTPException):
+            # A protocol-level failure (a truncated reply, a bad chunk header) is a transport
+            # failure like a socket error: same class, same bounded retained status, and the
+            # exception itself is never logged or retained.
             if diagnose:
                 self.account_diagnostic = ('TRANSPORT', status, self.calls)
             raise
