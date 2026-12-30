@@ -191,6 +191,23 @@ def execute(env, get, *, clock=time.time, factory=transport, seal=household_prec
     return status
 
 
+# A receipt proves an identity match for this one read and nothing else. A downstream consumer
+# that wants to act on it must bring the profile state it established independently, and only an
+# explicitly active profile is usable: a merged, pending or unknown state is refused rather than
+# inferred from the match. Write readiness and duplicate clearance stay separate and stay false.
+PROFILE_STATES = ('active', 'merged', 'pending', 'unknown')
+
+
+def downstream_usable(receipt, *, profile_state):
+    require(type(receipt) is dict and receipt.get('phase') == 'READ_COMPLETE'
+            and receipt.get('status') == 'complete' and receipt.get('identity_match') is True,
+            'completed identity receipt required')
+    require(profile_state in PROFILE_STATES, 'profile state refused')
+    require(profile_state == 'active', 'profile state unusable')
+    return {'usable': True, 'profile_state': profile_state,
+            'write_ready': False, 'duplicate_clearance': receipt.get('duplicate_clearance')}
+
+
 def main():
     try:
         env = os.environ

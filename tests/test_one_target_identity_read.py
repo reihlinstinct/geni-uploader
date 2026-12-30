@@ -136,6 +136,36 @@ def test_native_envelope_and_sealed_minimal_output(monkeypatch, tmp_path):
     assert sorted(x.name for x in (tmp_path / 'evidence').iterdir()) == ['preflight.age', 'result.age']
 
 
+@pytest.mark.parametrize('state', ['merged', 'pending', 'unknown'])
+def test_only_an_active_profile_is_usable_downstream(state):
+    # #979: an identity match is not proof that the profile is usable. Only an independently
+    # established active state passes, and even then nothing becomes writable.
+    from tools import one_target_identity_read as p
+
+    receipt = {'phase': 'READ_COMPLETE', 'status': 'complete', 'identity_match': True,
+               'write_ready': False, 'duplicate_clearance': 'unproved'}
+    with pytest.raises(Stop, match='profile state unusable'):
+        p.downstream_usable(receipt, profile_state=state)
+    assert p.downstream_usable(receipt, profile_state='active') == {
+        'usable': True, 'profile_state': 'active', 'write_ready': False,
+        'duplicate_clearance': 'unproved'}
+    with pytest.raises(Stop, match='profile state refused'):
+        p.downstream_usable(receipt, profile_state='merged-elsewhere')
+
+
+@pytest.mark.parametrize('receipt', [
+    {'phase': 'STOPPED', 'status': 'transport', 'identity_match': None},
+    {'phase': 'READ_COMPLETE', 'status': 'complete', 'identity_match': False},
+    {'phase': 'READ_COMPLETE', 'status': 'complete'},
+    'not-a-receipt',
+])
+def test_an_incomplete_or_unmatched_receipt_is_refused_downstream(receipt):
+    from tools import one_target_identity_read as p
+
+    with pytest.raises(Stop, match='completed identity receipt required'):
+        p.downstream_usable(receipt, profile_state='active')
+
+
 def test_receipt_schema_document_matches_the_code():
     # #978: the documented status vocabulary and receipt fields must be the ones the reader
     # actually produces, so a new status or field cannot land without the doc following.
@@ -152,6 +182,10 @@ def test_receipt_schema_document_matches_the_code():
                   'identity_match', 'served_id', 'guid', 'is_alive', 'status'):
         assert f'`{field}`' in section, field
     assert 'not duplicate coverage' in section and 'not a write authorization' in section
+    # #979: the downstream rule is part of the same contract.
+    for state in ('active', 'merged', 'pending', 'unknown'):
+        assert f'`{state}`' in section, state
+    assert 'downstream_usable' in section
 
 
 def _status_fixture(monkeypatch, tmp_path, p):

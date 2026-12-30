@@ -441,3 +441,25 @@ A synthetic completion receipt, with placeholder values only:
 
 A stopped run writes the same bindings with `phase: "STOPPED"` and one of the
 failure statuses above, and none of the four identity fields.
+
+### Merged, pending and unknown profiles
+
+A receipt proves an identity match for the one read it records, and nothing
+more. It does not say that the profile behind that match is usable for another
+operation, so a downstream consumer must bring the profile state it established
+through its own approved check and must not infer it from the match.
+
+`downstream_usable(receipt, profile_state=...)` is the fixed definition:
+
+- Only `active` is usable, and even then the result carries `write_ready: false`
+  and the receipt's `duplicate_clearance` unchanged, so identity evidence never
+  becomes a write authorization or duplicate coverage.
+- `merged`, `pending` and `unknown` are refused. A merged profile means the
+  served node was folded into another one, so the GUID and name that matched may
+  no longer identify the same profile; a pending one has not settled; an unknown
+  one was never established.
+- Any state outside that vocabulary is refused rather than treated as unknown.
+- A receipt that is not `complete`, or one whose `identity_match` is not exactly
+  `true`, is refused before the state is even considered.
+
+Nothing here authorizes an additional request, a live operation or a write.
