@@ -421,10 +421,10 @@ A synthetic completion receipt, with placeholder values only:
 
 ```json
 {
-  "config_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-  "run_id": "100",
-  "executor_sha": "1111111111111111111111111111111111111111",
-  "source_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "config_sha256": "<config sha256 from the dispatch>",
+  "run_id": "<run id>",
+  "executor_sha": "<reviewed executor sha>",
+  "source_sha256": "<approved source sha256>",
   "writes": 0,
   "credential_changes": false,
   "phase": "READ_COMPLETE",
@@ -432,8 +432,8 @@ A synthetic completion receipt, with placeholder values only:
   "duplicate_clearance": "unproved",
   "documents_read": false,
   "identity_match": true,
-  "served_id": "profile-990002",
-  "guid": "990003",
+  "served_id": "<served profile id>",
+  "guid": "<pinned target guid>",
   "is_alive": false,
   "status": "complete"
 }
