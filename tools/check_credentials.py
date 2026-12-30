@@ -17,8 +17,8 @@ Families (fixed, no configuration):
     header lines (`Key: value`) are stepped over. A bare header, or a header
     followed by a non-base64 placeholder such as `synthetic-test-key`, is not a
     finding: the header alone carries no secret and the repository documents
-    the format. Every match on a line is counted, so two tokens of one family
-    on one line are two findings.
+    the format. Every match on a line is counted, for all three families, so two
+    tokens of one family on one line are two findings and so are two headers.
 
 Output is value-free by construction: a finding is `PATH:LINE:FAMILY` with
 `--findings`, and the default result line carries only the count. The matched
@@ -51,9 +51,9 @@ PEM_LOOKAHEAD = 3
 GITHUB_CLASSIC = re.compile(r'(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36}(?![A-Za-z0-9])')
 GITHUB_FINE_GRAINED = re.compile(
     r'(?<![A-Za-z0-9])github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59}(?![A-Za-z0-9])')
-PEM_HEADER = re.compile(r'-----BEGIN (?:PGP )?(?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----')
+PEM_HEADER = re.compile(r'-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----')
 PEM_MATERIAL = re.compile(r'[A-Za-z0-9+/]{32,}={0,2}')
-ARMOR_HEADER = re.compile(r'[A-Za-z][A-Za-z0-9-]*: .*')
+ARMOR_HEADER = re.compile(r'[A-Za-z][A-Za-z0-9-]*:( .*)?')
 
 FAMILIES = ('github-token', 'github-fine-grained', 'pem-private-key')
 
@@ -94,7 +94,6 @@ def scan_text(text):
         for _ in PEM_HEADER.finditer(line):
             if _pem_finding(lines, number - 1):
                 yield number, 'pem-private-key'
-                break
 
 
 def _decode(raw):

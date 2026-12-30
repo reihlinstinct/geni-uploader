@@ -131,13 +131,31 @@ def test_unreadable_directory_is_not_evaluated(tmp_path, monkeypatch, capsys):
 
 
 def test_file_positions_are_globally_sorted(tmp_path):
-    """<file #N> counts sorted relative paths, not the walk's enumeration order."""
+    """<file #N> is the sorted relative-path position, not the walk's order.
+
+    The credential-shaped directory sorts before the plain file, while the walk
+    lists the root's files before descending; only the global sort makes the
+    token file #1 rather than #2.
+    """
     token = classic(filler='M')
-    write(tmp_path, 'a.md', f'token: {token}\n')
-    write(tmp_path, 'a-b/x.md', f'token: {token}\n')
-    assert checker.scan(tmp_path) == [('a-b/x.md', 1, 'github-token'), ('a.md', 1, 'github-token')]
-    write(tmp_path, 'b.md', 'clean\n')
-    assert [row[0] for row in checker.scan(tmp_path)] == ['a-b/x.md', 'a.md']
+    write(tmp_path, 'zzz.md', f'token: {token}\n')
+    write(tmp_path, f'{token}-dir/x.md', f'token: {token}\n')
+    result = run_checker('--root', str(tmp_path), '--findings')
+    assert token not in result.stdout
+    assert '<file #1>:1:github-token' in result.stdout
+    assert 'zzz.md:1:github-token' in result.stdout
+
+
+def test_two_headers_on_one_line_are_two_findings():
+    body = 'MIIEow' + 'A' * 60
+    text = f'{PEM_HEADER} {PEM_HEADER}\n{body}'
+    assert list(checker.scan_text(text)) == [(1, 'pem-private-key'), (1, 'pem-private-key')]
+
+
+def test_an_empty_valued_armor_header_is_stepped_over():
+    body = 'MIIEow' + 'A' * 60
+    text = pem(PEM_HEADER, 'Comment:', 'Key:', 'Version:', body)
+    assert list(checker.scan_text(text)) == [(1, 'pem-private-key')]
 
 
 def test_clean_tree_exits_zero(tmp_path):
