@@ -136,6 +136,24 @@ def test_native_envelope_and_sealed_minimal_output(monkeypatch, tmp_path):
     assert sorted(x.name for x in (tmp_path / 'evidence').iterdir()) == ['preflight.age', 'result.age']
 
 
+def test_receipt_schema_document_matches_the_code():
+    # #978: the documented status vocabulary and receipt fields must be the ones the reader
+    # actually produces, so a new status or field cannot land without the doc following.
+    from pathlib import Path
+
+    from tools import one_target_identity_read as p
+
+    doc = (Path(__file__).resolve().parents[1] / 'docs/protected-source-approval.md').read_text()
+    section = doc.split('### Fixed receipt schema', 1)[1]
+    for status in p.PUBLIC_STATUSES:
+        assert f'`{status}`' in section, status
+    for field in ('phase', 'config_sha256', 'run_id', 'executor_sha', 'source_sha256', 'writes',
+                  'credential_changes', 'write_ready', 'duplicate_clearance', 'documents_read',
+                  'identity_match', 'served_id', 'guid', 'is_alive', 'status'):
+        assert f'`{field}`' in section, field
+    assert 'not duplicate coverage' in section and 'not a write authorization' in section
+
+
 def _status_fixture(monkeypatch, tmp_path, p):
     """Env, native responses, sealed captures and a seal stub for the status tests."""
     import json

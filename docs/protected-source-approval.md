@@ -385,3 +385,59 @@ explicit Boolean `is_alive`, and run/config/source bindings. The public log
 contains only fixed execution status; do not publish decrypted evidence. The
 receipt is identity evidence for private review, not proof of duplicate coverage
 or a write authorization. Access denial and throttling stop without retries.
+
+### Fixed receipt schema
+
+The encrypted result and the public status are two different things. The public
+log prints one line, `one-target-identity-read: <status>`, and the run exits 0
+only for `complete`; every other status exits 1. The status vocabulary is fixed
+and value-free, so it never carries an exception message, a response body, a
+redirect target or a URL:
+
+| Status | Meaning |
+| --- | --- |
+| `complete` | Both field-limited GETs succeeded and the identity matched the pinned GUID and name. |
+| `access-denied` | The provider answered 401 or 403. |
+| `rate-limited` | The provider answered 429. |
+| `transport` | A socket or protocol failure: a truncated reply, a bad chunk header. |
+| `transport-or-json` | The reply was not usable JSON. |
+| `setup-or-policy` | Anything else stopped the run before a receipt could be written; it holds without details. |
+
+Nothing is retried: a failure ends the run with the status above.
+
+The encrypted `result.age` is the receipt, and the same status appears in its
+`status` field. Its fields are fixed:
+
+- `phase` — `preflight-seal` in `preflight.age`, `READ_COMPLETE` on success, `STOPPED` otherwise.
+- `config_sha256`, `run_id`, `executor_sha`, `source_sha256` — the bindings the run was dispatched with.
+- `writes` — always `0`; this reader never writes to the provider.
+- `credential_changes` — always `false`; the run never refreshes or replaces a credential.
+- `write_ready` — always `false`; a successful identity match is not a write authorization.
+- `duplicate_clearance` — always `unproved`; the receipt is not duplicate coverage.
+- `documents_read` — always `false`; tagged documents and account-wide listings are never read.
+- `identity_match`, `served_id`, `guid`, `is_alive` — present only on `complete`.
+
+A synthetic completion receipt, with placeholder values only:
+
+```json
+{
+  "config_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "run_id": "100",
+  "executor_sha": "1111111111111111111111111111111111111111",
+  "source_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+  "writes": 0,
+  "credential_changes": false,
+  "phase": "READ_COMPLETE",
+  "write_ready": false,
+  "duplicate_clearance": "unproved",
+  "documents_read": false,
+  "identity_match": true,
+  "served_id": "profile-990002",
+  "guid": "990003",
+  "is_alive": false,
+  "status": "complete"
+}
+```
+
+A stopped run writes the same bindings with `phase: "STOPPED"` and one of the
+failure statuses above, and none of the four identity fields.
