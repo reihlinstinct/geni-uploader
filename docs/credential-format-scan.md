@@ -20,7 +20,7 @@ python tools/check_credentials.py [--root DIR] [--findings]
 | --- | --- |
 | `github-token` | `ghp_`, `gho_`, `ghu_`, `ghs_` (installation) or `ghr_`, then exactly 36 base62 characters, at a token boundary |
 | `github-fine-grained` | `github_pat_`, 22 base62 characters, `_`, then 59 base62 characters |
-| `pem-private-key` | a `-----BEGIN ... PRIVATE KEY-----` header with at least 32 characters of base64 key material within the next three non-empty lines |
+| `pem-private-key` | a `-----BEGIN ... PRIVATE KEY-----` header, including the armored `PGP PRIVATE KEY BLOCK` form, with at least 32 characters of base64 key material within the next three non-empty lines; armor header lines such as `Version:` or `Comment:` are stepped over |
 
 A bare PEM header is not a finding, and neither is a header followed by a
 placeholder such as `synthetic-test-key`: the header carries no secret on its
@@ -30,16 +30,20 @@ what makes a finding.
 ## Output and exit codes
 
 Findings are `PATH:LINE:FAMILY` with `--findings`; without it the result line
-carries only the count. The matched text is never printed, logged or put into an
-exception message, including on the error path. A path that itself looks like a
-credential is shown as `<file #N>`, its 1-based position in sorted path order,
-the same convention the private-term scanner uses.
+carries only the count. Every match counts, so two tokens of one family on one
+line are two findings. The matched text is never printed, logged or put into an
+exception message, including on the error path, which names a fixed reason and
+no path. A path that itself looks like a credential is shown as `<file #N>`, its
+1-based position in globally sorted relative-path order, the same convention the
+private-term scanner uses.
 
 - `credential scan: clean (0 findings)`, exit 0.
 - `credential scan: blocked (N findings)`, exit 1.
 - `credential scan: not evaluated (<reason>)`, exit 2: the root is not a
-  directory, a path could not be inspected, a file could not be read, or the
-  file cap was exceeded. A scan that could not run never reports clean.
+  directory, a directory could not be listed, a path could not be inspected, a
+  file could not be read, or the file cap was exceeded. A scan that could not
+  run never reports clean, so an unreadable directory is a failure rather than a
+  silent skip.
 
 Files are read as bytes, skipped when they look binary (a NUL byte in the first
 8 KiB) or exceed 4 MiB, and symlinks and special files are never followed. The
@@ -57,7 +61,9 @@ description, never a value.
 
 - The scan is pattern-only. A credential in an unfamiliar format, an encoded
   copy, a credential split across lines, or one already in git history is not
-  detected here.
+  detected here. The PEM heuristic also accepts any base64-shaped run of 32 or
+  more characters close behind a header, so a 64-character hex digest in that
+  position would be reported as a finding.
 - Detection is not remediation. A finding means the value must be rotated and
   the tree cleaned; deleting the line alone leaves the value in history.
 - No workflow dispatches, credentials or hosted runs are involved. The check is

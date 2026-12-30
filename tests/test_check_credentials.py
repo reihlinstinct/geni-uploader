@@ -84,6 +84,25 @@ def test_header_and_key_split_across_blank_lines_still_counts():
     assert list(checker.scan_text(pem(PEM_HEADER, '', body))) == [(1, 'pem-private-key')]
 
 
+def test_armored_pgp_private_key_is_a_finding():
+    body = 'MIIEow' + 'A' * 60
+    header = '-----BEGIN ' + 'PGP PRIVATE KEY BLOCK' + '-----'
+    end = '-----END ' + 'PGP PRIVATE KEY BLOCK' + '-----'
+    text = pem(header, 'Version: GnuPG v2', '', body, end)
+    assert list(checker.scan_text(text)) == [(1, 'pem-private-key')]
+
+
+def test_two_tokens_of_one_family_on_a_line_are_two_findings():
+    text = f'{classic()} and {classic()}'
+    assert list(checker.scan_text(text)) == [(1, 'github-token'), (1, 'github-token')]
+
+
+def test_armor_headers_do_not_hide_the_key_material():
+    body = 'MIIEow' + 'A' * 60
+    text = pem(PEM_HEADER, 'Comment: synthetic', 'Key: value', 'Proc-Type: 4,ENCRYPTED', body)
+    assert list(checker.scan_text(text)) == [(1, 'pem-private-key')]
+
+
 def test_scan_reports_path_line_and_family(tmp_path):
     token = classic()
     write(tmp_path, 'docs/leak.md', f'first line\ntoken: {token}\n')
@@ -96,6 +115,29 @@ def test_scan_is_sorted_and_ignores_git_and_binaries(tmp_path):
     write(tmp_path, '.git/config', classic())
     (tmp_path / 'blob.bin').write_bytes(b'\0\0' + classic().encode())
     assert [row[0] for row in checker.scan(tmp_path)] == ['a.md', 'b.md']
+
+
+def test_unreadable_directory_is_not_evaluated(tmp_path, monkeypatch, capsys):
+    write(tmp_path, 'a.md', 'nothing here\n')
+
+    def walk(root, onerror=None, **kwargs):
+        if onerror is not None:
+            onerror(PermissionError('denied'))
+        return iter(())
+
+    monkeypatch.setattr(checker.os, 'walk', walk)
+    assert checker.main(['--root', str(tmp_path)]) == 2
+    assert 'credential scan: not evaluated (a directory could not be listed)' in capsys.readouterr().out
+
+
+def test_file_positions_are_globally_sorted(tmp_path):
+    """<file #N> counts sorted relative paths, not the walk's enumeration order."""
+    token = classic(filler='M')
+    write(tmp_path, 'a.md', f'token: {token}\n')
+    write(tmp_path, 'a-b/x.md', f'token: {token}\n')
+    assert checker.scan(tmp_path) == [('a-b/x.md', 1, 'github-token'), ('a.md', 1, 'github-token')]
+    write(tmp_path, 'b.md', 'clean\n')
+    assert [row[0] for row in checker.scan(tmp_path)] == ['a-b/x.md', 'a.md']
 
 
 def test_clean_tree_exits_zero(tmp_path):
