@@ -73,6 +73,15 @@ reading the pull-request payload at `GITHUB_EVENT_PATH`):
   absent baseline at the base counts as empty - the initial introduction
   of the baseline is growth and needs the label.
 
+Adding the label after a failed run takes effect: `labeled` and `unlabeled`
+are pull-request event types in `.github/workflows/ci.yml`, so the label change
+starts a run whose payload carries the current labels. Re-running the failed
+job is not equivalent - a rerun replays the payload saved with the original
+event, which cannot contain a label added later, so it refuses again. Malformed
+label metadata (a string where the list belongs, a null entry, a name that is
+not a string) counts as no label at all; only the payload is consulted, so no
+environment variable or other channel can supply the review.
+
 The `synthetic/` directory itself is not scanned: it is the source of truth
 for the synthetic values (personas and the corpus baseline), so every value
 there is expected. Its correctness is instead pinned by complete validation
