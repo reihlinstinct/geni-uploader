@@ -407,8 +407,9 @@ class PrimaryDuplicates(unittest.TestCase):
                 def failing_factory(*_):
                     raise RuntimeError(secret_error)
 
+                expected_error = RuntimeError if stage == 'SETUP' else r.gate.Blocked
                 with patch.object(r, 'envelope'), patch.object(r.primary, 'admission'), \
-                        self.assertRaises((RuntimeError, r.gate.Blocked)):
+                        self.assertRaises(expected_error):
                     r.execute(env, None, clock=clock_after_setup if stage == 'FINALIZATION' else (lambda: 0),
                               factory=failing_factory if stage == 'SETUP' else (lambda c, t: Fake(full_routes())),
                               seal=lambda _, value, path, sink=sealed: sink.update({path.name: r.gate.canonical(value)}),
@@ -678,6 +679,19 @@ class PrimaryDuplicates(unittest.TestCase):
                 'environments/secondary-readonly-evidence/deployment-branch-policies':
                   {'total_count': 1, 'branch_policies': [{'name': 'master', 'type': 'branch'}]}}
         r.envelope(e, lambda p: paths[p])
+        # #940: the diagnostic run title carries the workflow's marker, and envelope() has to
+        # accept exactly that title for a diagnostic run and refuse it for a default one.
+        marked = 'primary-duplicates [diagnostics]:' + 'b'*64 + ':' + 'a'*40
+        with self.assertRaises(r.gate.Blocked):
+            r.envelope(e, lambda p: (paths[p] | {'display_title': marked})
+                       if p == 'actions/runs/22' else paths[p])
+        diagnostic = paths['actions/runs/22'] | {'display_title': marked}
+        r.envelope(e, lambda p: diagnostic if p == 'actions/runs/22' else paths[p], diagnostics=True)
+        for title in ('primary-duplicates:' + 'b'*64 + ':' + 'a'*40,
+                      'primary-duplicates [diagnostics]:' + 'b'*64 + ':' + 'c'*40):
+            with self.subTest(title=title), self.assertRaises(r.gate.Blocked):
+                r.envelope(e, lambda p, title=title: (paths[p] | {'display_title': title})
+                           if p == 'actions/runs/22' else paths[p], diagnostics=True)
         for key, value in [('GITHUB_RUN_ATTEMPT','2'), ('GITHUB_REF','refs/heads/other'),
                            ('RECONCILE_CONFIG_SHA256','c'*64), ('GITHUB_TRIGGERING_ACTOR','someone')]:
             with self.subTest(key=key), self.assertRaises(r.gate.Blocked):
