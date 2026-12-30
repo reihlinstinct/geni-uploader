@@ -1,5 +1,7 @@
 import hashlib
+import http.client
 import urllib.error
+from typing import ClassVar
 
 import pytest
 
@@ -131,6 +133,104 @@ def test_native_envelope_and_sealed_minimal_output(monkeypatch, tmp_path):
     assert clear[1]['is_alive'] is False and clear[1]['documents_read'] is False
     assert 'served_id' not in clear[0] and 'guid' not in clear[0]
     assert all(PROFILE['first_name'] not in json.dumps(r) for r in clear)
+    assert sorted(x.name for x in (tmp_path / 'evidence').iterdir()) == ['preflight.age', 'result.age']
+
+
+def _status_fixture(monkeypatch, tmp_path, p):
+    """Env, native responses, sealed captures and a seal stub for the status tests."""
+    import json
+
+    raw = canonical(C)
+    sha = 'a' * 40
+    digest = hashlib.sha256(raw).hexdigest()
+    env = {
+        'GITHUB_REPOSITORY': p.gate.REPO, 'GITHUB_EVENT_NAME': 'workflow_dispatch',
+        'GITHUB_REF': 'refs/heads/master', 'GITHUB_ACTOR': 'reihlinstinct',
+        'GITHUB_TRIGGERING_ACTOR': 'reihlinstinct', 'GITHUB_RUN_ATTEMPT': '1',
+        'ONE_TARGET_READ_CONFIRM': p.CONFIRM, 'GITHUB_RUN_ID': '100',
+        'ONE_TARGET_READ_EXECUTOR_SHA': sha, 'GITHUB_SHA': sha,
+        'ONE_TARGET_READ_CONFIG_SHA256': digest, 'ONE_TARGET_READ_CONFIG_JSON': raw.decode(),
+        'ONE_TARGET_READ_OUTPUT_DIR': str(tmp_path / 'evidence'), 'GENI_ACCESS_TOKEN': 'ZZsynthetic',
+    }
+    actor = {'login': 'reihlinstinct'}
+    run = {'head_sha': sha, 'path': p.WORKFLOW, 'event': 'workflow_dispatch', 'actor': actor,
+           'triggering_actor': actor, 'run_attempt': 1, 'head_branch': 'master',
+           'display_title': 'one-target-identity-read:' + digest + ':' + sha}
+    policy = {'can_admins_bypass': False,
+              'deployment_branch_policy': {'protected_branches': False, 'custom_branch_policies': True},
+              'protection_rules': [{'type': 'required_reviewers', 'prevent_self_review': True,
+                                    'reviewers': [{'reviewer': {'login': 'reihl'}}]}, {'type': 'branch_policy'}]}
+    data = {'actions/runs/100': run, 'environments/' + p.ENVIRONMENT: policy,
+            'environments/' + p.ENVIRONMENT + '/deployment-branch-policies':
+                {'total_count': 1, 'branch_policies': [{'name': 'master', 'type': 'branch'}]}}
+    monkeypatch.setattr(p.primary_household_read, 'admission', lambda raw, token, owner: None)
+    clear = []
+
+    def seal(recipient, blob):
+        assert recipient == C['recipient']
+        clear.append(json.loads(blob))
+        return b'ZZsynthetic-ciphertext'
+
+    return env, data, clear, seal
+
+
+@pytest.mark.parametrize(('failure', 'expected'), [
+    ('protocol-open', 'transport'),
+    ('protocol-read', 'transport'),
+    ('json', 'transport-or-json'),
+])
+def test_transport_failure_keeps_a_fixed_value_free_status(monkeypatch, tmp_path, failure, expected):
+    # #976: a protocol-layer failure used to land in the generic setup label. It now keeps a
+    # fixed transport status, retains no exception text or response content, and never retries.
+    import json
+
+    from tools import one_target_identity_read as p
+
+    env, data, clear, seal = _status_fixture(monkeypatch, tmp_path, p)
+    secret = 'ZZtruncatedsecret'
+    opened = []
+
+    class Response:
+        status = 200
+        headers: ClassVar[dict] = {}
+
+        def read(self, limit=-1):
+            # #976 review: the realistic protocol failure happens after the response opened,
+            # inside read(), not before open() returns.
+            raise http.client.IncompleteRead(secret.encode())
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    class Garbage(Response):
+        def read(self, limit=-1):
+            return secret.encode()
+
+    class Opener:
+        def open(self, request, timeout):
+            opened.append(request.full_url)
+            if failure == 'protocol-open':
+                raise http.client.IncompleteRead(secret.encode())
+            if failure == 'protocol-read':
+                return Response()
+            return Garbage()
+
+    def factory(c, token, **kwargs):
+        return transport(c, token, wall=lambda: 100, monotonic=lambda: 10, sleep=lambda _: None,
+                         opener=Opener())
+
+    status = p.execute(env, data.__getitem__, clock=lambda: 100, factory=factory, seal=seal)
+    assert status == expected
+    assert status != 'complete' and status != 'setup-or-policy'
+    assert len(opened) == 1, 'the single GET must not be retried'
+    assert [r['phase'] for r in clear] == ['preflight-seal', 'STOPPED']
+    assert clear[1]['status'] == expected and clear[1]['write_ready'] is False
+    sealed = json.dumps(clear)
+    for fragment in (secret, 'Traceback', 'IncompleteRead', 'Location', 'http://', 'https://'):
+        assert fragment not in sealed
     assert sorted(x.name for x in (tmp_path / 'evidence').iterdir()) == ['preflight.age', 'result.age']
 
 
