@@ -223,6 +223,10 @@ def main():
                 event = json.loads(Path(event_path).read_text(encoding='utf-8'))
             except (OSError, json.JSONDecodeError):
                 event = {}
+        if not isinstance(event, dict):
+            # A top-level payload that is not an object carries no base and no
+            # labels; treat it as unreadable rather than raising.
+            event = {}
         pr = event.get('pull_request')
         if not isinstance(pr, dict):
             pr = {}
@@ -230,8 +234,8 @@ def main():
         raw_sha = base.get('sha') if isinstance(base, dict) else None
         # A base that is not a full commit id cannot be resolved; treat it as
         # missing rather than handing it to git.
-        base_sha = raw_sha if isinstance(raw_sha, str) and (
-            len(raw_sha) in (40, 64) and all(c in '0123456789abcdef' for c in raw_sha)) else None
+        base_sha = raw_sha.lower() if isinstance(raw_sha, str) and (
+            len(raw_sha) in (40, 64) and all(c in '0123456789abcdefABCDEF' for c in raw_sha)) else None
         if not base_sha:
             print('baseline growth guard: pull-request payload missing or unreadable')
             growth_violations += 1
