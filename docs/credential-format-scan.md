@@ -20,7 +20,7 @@ python tools/check_credentials.py [--root DIR] [--findings]
 | --- | --- |
 | `github-token` | `ghp_`, `gho_`, `ghu_`, `ghs_` (installation) or `ghr_`, then exactly 36 base62 characters, at a token boundary |
 | `github-fine-grained` | `github_pat_`, 22 base62 characters, `_`, then 59 base62 characters |
-| `pem-private-key` | a `-----BEGIN ... PRIVATE KEY-----` header, including the armored `PGP PRIVATE KEY BLOCK` form, with at least 32 characters of base64 key material within the next three non-empty lines; armor header lines such as `Version:` or `Comment:` are stepped over |
+| `pem-private-key` | a `-----BEGIN ... PRIVATE KEY-----` header, including the armored `PGP PRIVATE KEY BLOCK` form, with a whole line of at least 32 characters of base64 key material within the next three non-empty, non-armor lines; armor header lines such as `Version:` or `Comment:` are stepped over without counting toward that limit |
 
 A bare PEM header is not a finding, and neither is a header followed by a
 placeholder such as `synthetic-test-key`: the header carries no secret on its
@@ -60,12 +60,14 @@ description, never a value.
 
 ## Limits
 
-- The PEM lookahead steps over armor header lines (`Key: value`) without
-  counting them, so there is no bound on how many of them may sit between the
-  header and the key material: an armored block whose armor section is long is
-  still found. Two other non-empty lines may also sit in between, and material
-  on the third is still a finding; a fourth ends the lookahead, and a line
-  starting with five dashes ends it at once.
+- The PEM lookahead steps over armor header lines without counting them, so
+  there is no bound on how many of them may sit between the header and the key
+  material: an armored block whose armor section is long is still found. The
+  armor form it recognises is any single-line `Label:` or `Label: value`, which
+  also covers a bare `Label:`; `Label:value` with no space is not treated as
+  armor and counts as an ordinary line. At most two other non-empty lines may
+  sit between the header and the material, and a third line that is not the
+  material ends the lookahead; a line starting with five dashes ends it at once.
 - The scan is pattern-only. A credential in an unfamiliar format, an encoded
   copy, a credential split across lines, or one already in git history is not
   detected here. The PEM heuristic also accepts a whole line of 32 or more
