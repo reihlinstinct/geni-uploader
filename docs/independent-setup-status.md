@@ -58,7 +58,8 @@ summary that bind image files to a source revision. The tools and limits are in
 workflow pin is committed at [`docs/image-release.json`](image-release.json) (see
 that doc's "Qualified release"), and CI enforces it: `tests/test_image_provenance.py`
 runs the strict check against the pin, every baked file and the descriptor's
-revision. What is still missing is a **release-catalog link**: the descriptor is a
+revision. This paragraph was re-read 30 December 2026; the rest of this page keeps
+the 5 November 2026 status. What is still missing is a **release-catalog link**: the descriptor is a
 repository file, not a GitHub Release, so there is still no tagged release page
 tying the pin to those bytes, and the registry bytes themselves are not re-read
 offline (that doc's "Limits").
