@@ -1,5 +1,6 @@
 """Protected, bounded, single-target GET-only identity evidence."""
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -102,7 +103,12 @@ def transport(c, token, *, wall, monotonic, sleep, opener=None):
                 return json.loads(raw)
         except urllib.error.HTTPError as exc:
             raise Stop({401:'access-denied',403:'access-denied',429:'rate-limited'}.get(exc.code, 'http-failure')) from None
-        except (OSError, ValueError, UnicodeError):
+        except (OSError, http.client.HTTPException):
+            # A socket or protocol failure - a truncated reply, a bad chunk header - is a
+            # transport failure with a fixed, value-free status. The exception text is never
+            # retained, and the single GET is not retried.
+            raise Stop('transport') from None
+        except (ValueError, UnicodeError):
             raise Stop('transport-or-json') from None
     return get
 
@@ -171,8 +177,8 @@ def execute(env, get, *, clock=time.time, factory=transport, seal=household_prec
         outcome.update(result, phase='READ_COMPLETE')
         status = 'complete'
     except Stop as exc:
-        # Expose fixed access status only; other failures hold without details.
-        if exc.args in (('access-denied',), ('rate-limited',)):
+        # Expose fixed, value-free statuses only; every other failure holds without details.
+        if exc.args in (('access-denied',), ('rate-limited',), ('transport',), ('transport-or-json',)):
             status = exc.args[0]
     finally:
         save('result.age', dict(outcome, status=status))
