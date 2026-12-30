@@ -204,8 +204,12 @@ def downstream_usable(receipt, *, profile_state):
             'completed identity receipt required')
     require(profile_state in PROFILE_STATES, 'profile state refused')
     require(profile_state == 'active', 'profile state unusable')
+    # The clearance is validated rather than passed through: the reader only ever writes
+    # 'unproved', so anything else means the receipt is not the one this reader produced.
+    require(receipt.get('duplicate_clearance') == 'unproved', 'duplicate clearance refused')
+    require(receipt.get('write_ready') is False, 'write readiness refused')
     return {'usable': True, 'profile_state': profile_state,
-            'write_ready': False, 'duplicate_clearance': receipt.get('duplicate_clearance')}
+            'write_ready': False, 'duplicate_clearance': 'unproved'}
 
 
 def main():
