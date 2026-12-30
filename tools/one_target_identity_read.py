@@ -113,6 +113,12 @@ def transport(c, token, *, wall, monotonic, sleep, opener=None):
     return get
 
 
+# The public status vocabulary, fixed and value-free. 'complete' and 'setup-or-policy' are the
+# two ends; the rest are the failures that are safe to name. The receipt schema documentation
+# lists exactly these, and a test keeps the two in step.
+STOP_STATUSES = ('access-denied', 'rate-limited', 'transport', 'transport-or-json')
+PUBLIC_STATUSES = ('complete', 'setup-or-policy') + STOP_STATUSES
+
 WORKFLOW = '.github/workflows/one-target-identity-read.yml'
 ENVIRONMENT = 'secondary-readonly-evidence'
 CONFIRM = 'READ_ONLY_ONE_TARGET_IDENTITY'
@@ -178,7 +184,7 @@ def execute(env, get, *, clock=time.time, factory=transport, seal=household_prec
         status = 'complete'
     except Stop as exc:
         # Expose fixed, value-free statuses only; every other failure holds without details.
-        if exc.args in (('access-denied',), ('rate-limited',), ('transport',), ('transport-or-json',)):
+        if exc.args in tuple((label,) for label in STOP_STATUSES):
             status = exc.args[0]
     finally:
         save('result.age', dict(outcome, status=status))
