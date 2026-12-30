@@ -30,8 +30,9 @@ what makes a finding.
 ## Output and exit codes
 
 Findings are `PATH:LINE:FAMILY` with `--findings`; without it the result line
-carries only the count. Every match counts, so two tokens of one family on one
-line are two findings. The matched text is never printed, logged or put into an
+carries only the count. Every match counts, in all three families, so two tokens
+of one family on one line are two findings, and so are two PEM headers on one
+line. The matched text is never printed, logged or put into an
 exception message, including on the error path, which names a fixed reason and
 no path. A path that itself looks like a credential is shown as `<file #N>`, its
 1-based position in globally sorted relative-path order, the same convention the
@@ -59,6 +60,10 @@ description, never a value.
 
 ## Limits
 
+- The PEM lookahead steps over armor header lines (`Key: value`) without
+  counting them, so there is no bound on how many of them may sit between the
+  header and the key material: an armored block whose armor section is long is
+  still found, while any other line in between ends the lookahead.
 - The scan is pattern-only. A credential in an unfamiliar format, an encoded
   copy, a credential split across lines, or one already in git history is not
   detected here. The PEM heuristic also accepts any base64-shaped run of 32 or

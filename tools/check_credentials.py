@@ -13,8 +13,10 @@ Families (fixed, no configuration):
     base62 characters.
   - `pem-private-key`: a `-----BEGIN ... PRIVATE KEY-----` header, including
     the armored `PGP PRIVATE KEY BLOCK` form, followed within the next three
-    non-empty lines by at least 32 characters of base64 key material. Armor
-    header lines (`Key: value`) are stepped over. A bare header, or a header
+    non-empty, non-armor lines by at least 32 characters of base64 key material.
+    Armor header lines (`Key: value`) are stepped over without counting toward
+    that limit, so any number of them may sit between the header and the
+    material. A bare header, or a header
     followed by a non-base64 placeholder such as `synthetic-test-key`, is not a
     finding: the header alone carries no secret and the repository documents
     the format. Every match on a line is counted, for all three families, so two
