@@ -42,7 +42,13 @@ jobs:
             exit 1
           fi
           python3 -c 'import json, sys; d = json.load(open("docs/image-release.json")); sys.exit(None if d.get("engine_revision") == sys.argv[1] else "Legacy publish blocked: descriptor revision differs from the fixed legacy build.")' "$LEGACY_BUILD_REVISION"
-          GIT_NO_REPLACE_OBJECTS=1 python3 tools/image_provenance.py docs/image-release.json
+          # A rebuild exists to change baked sources, so the source-hash rule is
+          # expected to fail on the very commit being published: --allow-stale-image
+          # downgrades only that rule to a note. Every other rule still runs here,
+          # and the byte check after the build (hard failure) plus the descriptor it
+          # emits are what prove the new image carries these bytes.
+          GIT_NO_REPLACE_OBJECTS=1 python3 tools/image_provenance.py docs/image-release.json \
+            --allow-stale-image
       - name: Build the generic image
         run: |
           set -euo pipefail
