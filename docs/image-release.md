@@ -100,9 +100,10 @@ the pin. `tests/test_image_descriptor.py` covers each refusal and the workflow s
 
 The committed descriptor is `docs/image-release.json`. The `IMAGE` pin lives in
 `.github/workflows/geni-upload.yml` and the fixed protected executor, both checked
-for equality. The real-repository release test checks the exact qualified legacy
-build context, independently fixed to `8447ae01fa634b194e4f0fee5f1bb15c444867db`,
-against the committed descriptor and the current legacy workflow. It checks all
+for equality. The real-repository release test checks the exact qualified build context
+the descriptor itself names - its `engine_revision`, read from the descriptor
+rather than fixed in the test, the same way the publisher guard works - against
+the committed descriptor and the current legacy workflow. It checks all
 legacy COPY bytes, the entrypoint, the pin and workflow routing. The separate
 runtime test still imports the protected executor and checks its actual IMAGE.
 CI must fetch the full Git history for this check, including inside the test
