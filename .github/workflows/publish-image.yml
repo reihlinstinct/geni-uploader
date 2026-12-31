@@ -34,14 +34,21 @@ jobs:
       - name: Require the legacy build context before publishing
         run: |
           set -euo pipefail
-          LEGACY_BUILD_REVISION=8447ae01fa634b194e4f0fee5f1bb15c444867db
-          # The publisher below builds this checkout, not the historical tree.
-          # Stop before Docker or registry login if this is a strict build root.
-          if ! git --no-replace-objects show "$LEGACY_BUILD_REVISION:Dockerfile" | cmp -s - Dockerfile; then
-            echo 'Legacy publish blocked: root Dockerfile does not match the fixed legacy build.' >&2
+          # The build root is the revision the descriptor itself describes. The
+          # publisher below builds this checkout, not the historical tree, so the
+          # Dockerfile here must still be the one that revision shipped. A fixed
+          # revision would block every publish after the first rebuild, because the
+          # descriptor moves forward with each release.
+          ENGINE_REVISION="$(python3 -c 'import json;print(json.load(open("docs/image-release.json"))["engine_revision"])')"
+          case "$ENGINE_REVISION" in
+            ''|*[!0-9a-f]*) echo 'Legacy publish blocked: descriptor revision is not a bare commit hash.' >&2; exit 1 ;;
+          esac
+          [ "${#ENGINE_REVISION}" -eq 40 ] || { echo 'Legacy publish blocked: descriptor revision is not a full commit hash.' >&2; exit 1; }
+          # Stop before Docker or registry login if this is not that build root.
+          if ! git --no-replace-objects show "$ENGINE_REVISION:Dockerfile" | cmp -s - Dockerfile; then
+            echo 'Legacy publish blocked: root Dockerfile does not match the descriptor build root.' >&2
             exit 1
           fi
-          python3 -c 'import json, sys; d = json.load(open("docs/image-release.json")); sys.exit(None if d.get("engine_revision") == sys.argv[1] else "Legacy publish blocked: descriptor revision differs from the fixed legacy build.")' "$LEGACY_BUILD_REVISION"
           # A rebuild exists to change baked sources, so the source-hash rule is
           # expected to fail on the very commit being published: --allow-stale-image
           # downgrades only that rule to a note. Every other rule still runs here,
