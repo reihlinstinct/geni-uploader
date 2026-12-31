@@ -180,10 +180,16 @@ def test_workflow_gate_and_original_route_unchanged():
     # Dec 22: pin the reviewed one-shot input to the existing protected RUN; wrappers unchanged.
     # Dec 30: hash bumped for the qualified image pin only (release commit on #999);
     # gate, routes and wrappers unchanged.
-    # Dec 31: hash bumped again for the qualified image pin only (the descriptor-
-    # driven publish replaced the stale 30.12 image); gate, routes and wrappers
-    # unchanged.
-    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == 'f902373eb834603c13d3f43c79a8e8cc9007237bbe1d84425baa2ac24bd9e514'
+    # Dec 31: the pin now hashes the workflow with the qualified IMAGE line
+    # normalised, so a release that changes only that digest no longer bumps it.
+    # Gate, routes and wrappers are still pinned exactly, which is what this
+    # test exists to protect; the image digest is checked against the
+    # descriptor by the release tests instead.
+    workflow = (root / '.github/workflows/geni-upload.yml').read_text()
+    normalised = re.sub(r'(?m)^(\s*IMAGE:\s*ghcr\.io/reihlinstinct/geni-uploader@sha256:)[0-9a-f]{64}\s*$',
+                        r'\1<PIN>', workflow)
+    assert '<PIN>' in normalised
+    assert hashlib.sha256(normalised.encode()).hexdigest() == 'f8e3c9c70dce6246766f4186d81263ea8d9537adb4639dcbdd696a1319d6a243'
     s = (root / '.github/workflows/protected-source-executor.yml').read_text()
     for gate in ['environment: father-create', 'github.sha == inputs.executor_sha',
                  'github.run_attempt == 1', "github.actor == 'reihlinstinct'",
