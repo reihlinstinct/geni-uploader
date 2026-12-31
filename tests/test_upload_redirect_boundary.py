@@ -45,3 +45,40 @@ def test_default_urlopen_is_not_used(monkeypatch):
     monkeypatch.setattr(g.urllib.request, 'build_opener', build)
     assert g.transport_open('ZZ-request', b'ZZ', 17) == 'ZZ-response'
     assert observed == [('ZZ-request', b'ZZ', 17)]
+
+
+@pytest.mark.parametrize('code', [301, 302, 303, 307, 308])
+def test_post_redirect_is_an_uncertain_write(monkeypatch, code):
+    """A 3xx after a POST may follow a committed write, so the outcome is
+    uncertain: UncertainWrite (no retry, no replay), never a certain ApiError."""
+    class SyntheticHTTPS(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            headers = Message(); headers['Location'] = 'https://ZZ-other.invalid/api/ZZ'
+            response = urllib.response.addinfourl(io.BytesIO(b'ZZ redirect'), headers, req.full_url, code)
+            response.msg = 'ZZ redirect'
+            return response
+    original = urllib.request.build_opener
+    monkeypatch.setattr(g.urllib.request, 'build_opener',
+                        lambda handler: original(handler, SyntheticHTTPS()))
+    monkeypatch.setattr(g, '_pace', lambda: None)
+    with pytest.raises(g.UncertainWrite):
+        g.execute('POST', 'document_add', 'https://ZZ-origin.invalid/api/ZZ', 'ZZ-synthetic-token',
+                  {'title': 'ZZ'})
+
+
+@pytest.mark.parametrize('code', [301, 302, 303, 307, 308])
+def test_get_redirect_stays_a_certain_api_error(monkeypatch, code):
+    """A GET writes nothing, so a refused redirect stays an ordinary refusal."""
+    class SyntheticHTTPS(urllib.request.HTTPSHandler):
+        def https_open(self, req):
+            headers = Message(); headers['Location'] = 'https://ZZ-other.invalid/api/ZZ'
+            response = urllib.response.addinfourl(io.BytesIO(b'ZZ redirect'), headers, req.full_url, code)
+            response.msg = 'ZZ redirect'
+            return response
+    original = urllib.request.build_opener
+    monkeypatch.setattr(g.urllib.request, 'build_opener',
+                        lambda handler: original(handler, SyntheticHTTPS()))
+    monkeypatch.setattr(g, '_pace', lambda: None)
+    with pytest.raises(g.ApiError) as error:
+        g.execute('GET', 'profile', 'https://ZZ-origin.invalid/api/ZZ', 'ZZ-synthetic-token')
+    assert not isinstance(error.value, g.UncertainWrite)

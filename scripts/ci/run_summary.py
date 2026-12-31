@@ -73,6 +73,17 @@ def glob_to_regex(pattern):
     return re.compile("^" + "".join(out) + "$")
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Refuse redirects on the jobs API: the summary is best-effort, and a
+    redirect must never carry the bearer token to another origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(NoRedirect)
+
+
 def job_durations(env):
     """job name -> seconds, from the public jobs API. Empty on any failure."""
     token = env.get("GITHUB_TOKEN", "")
@@ -87,7 +98,7 @@ def job_durations(env):
     if token:
         req.add_header("Authorization", f"Bearer {token}")
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with _OPENER.open(req, timeout=10) as resp:
             data = json.load(resp)
     except (urllib.error.URLError, OSError, json.JSONDecodeError):
         return {}

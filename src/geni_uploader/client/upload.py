@@ -470,6 +470,14 @@ def execute(method, kind, url, token=None, data=None):
             if method == "GET" and e.code in (500, 502, 503) and attempt < attempts - 1:
                 _sleep(2 ** attempt * 2)
                 continue
+            if method == "POST" and 300 <= e.code < 400:
+                # A redirect can be returned after the server has applied the
+                # write, so a POST answer in the 3xx range says nothing about
+                # whether the object now exists. The transport never follows it
+                # (NoRedirect), and the outcome must stay uncertain: no retry,
+                # no automatic replay, operator reconciliation only.
+                raise UncertainWrite(f"POST {url} -> HTTP {e.code} redirect after send; "
+                                     "object may or may not exist")
             if method == "POST" and e.code >= 500:
                 raise UncertainWrite(f"POST {url} -> HTTP {e.code} after send; "
                                      "object may or may not exist")
