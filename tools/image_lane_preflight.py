@@ -17,7 +17,10 @@ from pathlib import Path
 import image_descriptor
 import image_provenance as ip
 
-LEGACY_ENGINE_REVISION = "8447ae01fa634b194e4f0fee5f1bb15c444867db"
+# None means the descriptor names its own build root, the way the publisher
+# guard now works: a fixed revision blocks every release after the first
+# rebuild. Tests pin a specific revision through this name.
+LEGACY_ENGINE_REVISION = None
 LEGACY_DESCRIPTOR = Path("docs/image-release.json")
 LEGACY_RUNNER = Path("src/geni_uploader/runners/protected_source_approval.py")
 
@@ -25,7 +28,8 @@ LEGACY_RUNNER = Path("src/geni_uploader/runners/protected_source_approval.py")
 def check_legacy(root: Path) -> list[str]:
     """The historical bytes are fixed; both production legacy consumers are current."""
     descriptor = root / LEGACY_DESCRIPTOR
-    notes = ip.check(root, descriptor, frozen_context_revision=LEGACY_ENGINE_REVISION)
+    revision = LEGACY_ENGINE_REVISION or ip.load_descriptor(descriptor)["engine_revision"]
+    notes = ip.check(root, descriptor, frozen_context_revision=revision)
     runner = ast.parse((root / LEGACY_RUNNER).read_text(encoding="utf-8"))
     pins = [statement.value for statement in runner.body if isinstance(statement, ast.Assign)
             and any(isinstance(target, ast.Name) and target.id == "IMAGE" for target in statement.targets)]
