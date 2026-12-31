@@ -199,6 +199,9 @@ def test_shipped_dockerfile_destinations():
         "/opt/pkg/geni_uploader/client/cli_spec.py",
         "/opt/pkg/geni_uploader/client/upload.py",
         "/opt/pkg/geni_uploader/client/source_details.py",
+        "/opt/pkg/geni_uploader/client/source_admission.py",
+        "/opt/pkg/geni_uploader/core/__init__.py",
+        "/opt/pkg/geni_uploader/core/source_preflight.py",
         "/usr/local/bin/geni-uploader-entrypoint",
     ])
 

@@ -19,3 +19,4 @@ PILOT_GET_MATCHES_JSON # Protected workflow secret mapped to DIAGNOSTIC_CONFIG_J
 PILOT_GET_PROFILE_JSON # Protected workflow secret mapped to DIAGNOSTIC_CONFIG_JSON.
 RELATIVE_SIBLINGS_JSON # Protected workflow secret mapped to RELATIVE_CONFIG_JSON; not a Python environment read.
 RELATIVE_PARENT_ADDITION_JSON # Protected workflow secret mapped to RELATIVE_PARENT_CONFIG_JSON; not a Python environment read.
+tools/image_lane_preflight.py  # maintainer-only image lane check; usage documented in docs/image-release.md, not a shipped CLI entry point

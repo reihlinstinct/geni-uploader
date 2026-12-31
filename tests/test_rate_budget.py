@@ -320,7 +320,7 @@ def test_budget_refusal_stops_run_before_any_request(monkeypatch, tmp_path):
     monkeypatch.setattr(g, "get_token", lambda args: "ZZ")
     args = Mock(manifest=str(tmp_path / "manifest.yaml"), state=str(tmp_path / "s.json"),
                 log=None, confirm="YES", smoke=False, no_repo_sync=True,
-                resolve_intent_override="")
+                resolve_intent_override="", protected_source=False)
     with patch.object(g, "execute") as call:
         with pytest.raises(g.RateBudgetExhausted):
             g.cmd_run(args)

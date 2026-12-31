@@ -1,0 +1,20 @@
+{
+  "request": {
+    "method": "GET",
+    "kind": "strict_source_preflight",
+    "path_template": "/profile-{profile}/documents"
+  },
+  "responses": [
+    {
+      "status": 503,
+      "headers": {},
+      "body": {
+        "error": "bad gateway"
+      }
+    }
+  ],
+  "expect": {
+    "outcome": "ApiError",
+    "requests": 1
+  }
+}
