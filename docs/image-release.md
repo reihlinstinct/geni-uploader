@@ -57,6 +57,14 @@ compares every `COPY` destination inside the built image with the repo file and
 fails on any difference, and the descriptor it emits records the new revision
 and hashes.
 
+The publisher runs from the revision the descriptor describes: the guard reads
+`engine_revision` out of `docs/image-release.json` and requires this checkout's
+`Dockerfile` to be the one that revision shipped. The descriptor moves forward
+with each release, so a fixed revision in the guard would refuse every publish
+after the first rebuild. Publishing from an older build root, or from a
+checkout whose `Dockerfile` no longer matches the described root, still refuses
+before Docker or the registry login.
+
 ## Tests
 
 `tests/test_image_provenance.py` builds synthetic repositories in a temporary git repo.

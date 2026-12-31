@@ -303,16 +303,20 @@ def legacy_publish_guard():
     # A stale baked source is the one state the guard must let through: it is
     # exactly what a rebuild publishes (#999). It is reported, not failed.
     ('stale_root_copy', 'allowed for a rebuild'),
-    ('moved_descriptor_revision', 'descriptor revision differs'),
+    # A descriptor that names an older build root than this checkout refuses, and
+    # one that names a newer root is what the next release publishes.
+    ('moved_descriptor_revision', 'root Dockerfile does not match'),
     ('changed_workflow_pin', 'IMAGE pin differs'),
 ])
 def test_legacy_publisher_pre_docker_guard(repo, change, expected):
     root, revision = repo
     run = legacy_publish_guard()
-    fixed_revision = '8447ae01fa634b194e4f0fee5f1bb15c444867db'
-    assert run.count(fixed_revision) == 1 and run.startswith('set -euo pipefail\n')
+    assert run.startswith('set -euo pipefail\n')
     assert 'python3 tools/image_provenance.py docs/image-release.json' in run
-    run = run.replace(fixed_revision, '9' * 40 if change == 'missing_revision' else revision)
+    # The guard takes its build root from the descriptor, never from a constant:
+    # a fixed revision would refuse every publish after the first rebuild.
+    assert 'LEGACY_BUILD_REVISION=' not in run
+    assert 'docs/image-release.json' in run and 'ENGINE_REVISION' in run
     descriptor = root / 'docs/image-release.json'
     descriptor.parent.mkdir()
     tip.descriptor_for(root, revision).rename(descriptor)
@@ -323,10 +327,15 @@ def test_legacy_publisher_pre_docker_guard(repo, change, expected):
         (root / 'Dockerfile').write_text(tip.DOCKERFILE.replace('CMD', 'COPY extra.py /opt/extra.py\nCMD'))
     elif change == 'stale_root_copy':
         (root / 'engine.py').write_text('print(17)\n')
-    elif change == 'moved_descriptor_revision':
+    elif change == 'missing_revision':
         value = json.loads(descriptor.read_text())
-        value['engine_revision'] = '8' * 40
+        value['engine_revision'] = '9' * 40
         descriptor.write_text(json.dumps(value))
+    elif change == 'moved_descriptor_revision':
+        # The checkout moved on to a new Dockerfile; the descriptor still names the
+        # root that shipped the old one, so this checkout is not that build root.
+        (root / 'Dockerfile').write_text(tip.DOCKERFILE.replace('CMD', 'COPY extra.py /opt/extra.py\nCMD'))
+        commit(root, 'move the dockerfile')
     elif change == 'changed_workflow_pin':
         (root / ip.WORKFLOW).write_text(tip.WORKFLOW.replace(DIGEST, NEW))
     result = subprocess.run(['bash', '-c', run], cwd=root, capture_output=True, text=True, check=False)
