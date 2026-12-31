@@ -198,8 +198,11 @@ loopback `HTTPServer` pattern already used in `test_source_details_e2e.py`.
 Cases per kind: prefixed vs. bare ids; guid + name match/mismatch; empty
 `{"results": []}`; singleton source object; `next_page` chain; cross-endpoint
 `next_page` rejected; page cap returns unproven; 429 stops; GET 5xx retries;
-POST 5xx/timeout/bad JSON raise `UncertainWrite` with no replay; add without
-an id; a failed tag readback never recreates. Plus GET `photo` and
+POST 5xx/timeout/bad JSON/3xx raise `UncertainWrite` with no replay; add without
+an id; a failed tag readback never recreates. A POST answered with a redirect is
+uncertain rather than a certain `ApiError`: a server can apply the write before
+answering 3xx, and the transport never follows the redirect, so the outcome is
+reconciled by an operator, not retried. Plus GET `photo` and
 `photo_update`, and a snapshot test that pins the exact `ALLOWLIST` and the
 runtime widening in `source_details`, so a new endpoint needs a reviewed test
 change.
