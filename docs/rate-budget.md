@@ -60,8 +60,12 @@ after a deployment approval is not.
 ## Testing
 
 `tests/test_rate_budget.py` covers the estimator, the refusal, the round trip
-through the status file, a partly spent window, a 429 that carries no rate
-headers, jitter bounds, the `Retry-After` preference, the stop-on-throttle
-rule, the skipped empty-kind listing against the warning for a used kind, the
-single identity GET per target, and exit 7 through `main`. No test makes a Geni
-request.
+through the status file, a partly spent window, jitter bounds, the `Retry-After`
+preference, the stop-on-throttle rule, the skipped empty-kind listing, the
+single identity GET per target, the 429 round trip when the response carries no
+rate headers, the skipped-versus-used pair that warns only when a kind that has
+sources is missing its listing, pacing restored from a recorded window, a bare
+zero remaining recorded without inventing a cooldown, the remaining count
+recorded when the window header is absent, and exit 7 through `main` when the
+budget refuses the run. No test makes a Geni request.
+
