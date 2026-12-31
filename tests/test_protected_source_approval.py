@@ -183,7 +183,10 @@ def test_workflow_gate_and_original_route_unchanged():
     # Dec 31: hash bumped again for the qualified image pin only (the descriptor-
     # driven publish replaced the stale 30.12 image); gate, routes and wrappers
     # unchanged.
-    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == 'f902373eb834603c13d3f43c79a8e8cc9007237bbe1d84425baa2ac24bd9e514'
+    # Dec 31, second release: hash bumped again for the qualified image pin only
+    # (the publish that bakes the protected-source preflight); gate, routes and
+    # wrappers unchanged.
+    assert hashlib.sha256((root / '.github/workflows/geni-upload.yml').read_bytes()).hexdigest() == 'c33dde33d451e1a639c90e63f5628fc3f907689525c443641b75ec4e82028f09'
     s = (root / '.github/workflows/protected-source-executor.yml').read_text()
     for gate in ['environment: father-create', 'github.sha == inputs.executor_sha',
                  'github.run_attempt == 1', "github.actor == 'reihlinstinct'",

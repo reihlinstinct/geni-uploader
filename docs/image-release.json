@@ -1,5 +1,5 @@
 {
-  "engine_revision": "870341850abd019544e100e6b9c14919c1029bb9",
+  "engine_revision": "bf63acb61fa71e23e0445594a66482cd9f912d3d",
   "entrypoint": "/usr/local/bin/geni-uploader-entrypoint",
   "files": {
     "/opt/cli_spec.py": "ccc1c3b36b32f41b7d8e48e9b1426aec21e4857b9c8b2cae4db6d2b0538ed796",
@@ -20,6 +20,6 @@
     "/opt/visual_plan.py": "8b7fef09c2ab5d473cf70591af5853d13025aa96c50fc200e23e97d7c349696b",
     "/usr/local/bin/geni-uploader-entrypoint": "fd3c0699857657f5a30b70b7a3fb46c0f796e55c18768f364b090b1d4bb782cf"
   },
-  "image": "ghcr.io/reihlinstinct/geni-uploader@sha256:d6e057e949d276537d37fcc4074a023110a21aefb0a3da7b1e09bf088cf1056a",
+  "image": "ghcr.io/reihlinstinct/geni-uploader@sha256:8075ddd3ae51429ebd843f9928912b90dfa35d51c9d65392126bbe02ce93a7a8",
   "schema": 1
 }
