@@ -410,7 +410,27 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def transport_open(req, data=None, timeout=60):
-    return urllib.request.build_opener(NoRedirect).open(req, data=data, timeout=timeout)
+    # NoRedirect refuses every redirect; ProxyHandler({}) pins the empty proxy map so an
+    # environment proxy cannot silently reroute an allowlisted call. Both match the other
+    # reviewed transports (client/probe.py, workflow/merge_http.py).
+    return urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect).open(
+        req, data=data, timeout=timeout)
+
+
+def _require_same_url(method, url, answered_url):
+    """The answer must come from the exact allowlisted URL, never another origin.
+
+    A handler that rewrites the URL would defeat both the redirect refusal and the
+    origin pin, so the identity is checked on every answer. For a POST a changed URL
+    is also an uncertain write: the request may have been applied somewhere else.
+    """
+    if answered_url == url:
+        return
+    if method == "POST":
+        raise UncertainWrite(f"POST {url}: answer came from {answered_url!r} instead of "
+                             "the allowlisted URL; object may or may not exist")
+    raise ApiError(f"{method} {url}: answer came from {answered_url!r} instead of the "
+                   "allowlisted URL")
 
 
 def execute(method, kind, url, token=None, data=None):
@@ -431,6 +451,7 @@ def execute(method, kind, url, token=None, data=None):
         try:
             with transport_open(req, data=body, timeout=60) as r:
                 _update_rate(getattr(r, "headers", None))
+                _require_same_url(method, url, getattr(r, "geturl", lambda: url)())
                 try:
                     return json.loads(r.read().decode())
                 except (json.JSONDecodeError, UnicodeDecodeError) as e:

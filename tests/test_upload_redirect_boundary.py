@@ -23,7 +23,7 @@ def test_redirect_never_reaches_second_endpoint(monkeypatch, code, method, kind,
             return response
     original = urllib.request.build_opener
     monkeypatch.setattr(g.urllib.request, 'build_opener',
-                        lambda handler: original(handler, SyntheticHTTPS()))
+                        lambda *handlers: original(*handlers, SyntheticHTTPS()))
     monkeypatch.setattr(g, '_pace', lambda: None)
     with pytest.raises(g.ApiError):
         g.execute(method, kind, 'https://ZZ-origin.invalid/api/ZZ', 'ZZ-synthetic-token',
@@ -39,8 +39,9 @@ def test_default_urlopen_is_not_used(monkeypatch):
         def open(self, req, data=None, timeout=None):
             observed.append((req, data, timeout))
             return 'ZZ-response'
-    def build(handler):
-        assert handler is g.NoRedirect
+    def build(*handlers):
+        assert handlers[-1] is g.NoRedirect
+        assert any(isinstance(h, urllib.request.ProxyHandler) for h in handlers)
         return Opener()
     monkeypatch.setattr(g.urllib.request, 'build_opener', build)
     assert g.transport_open('ZZ-request', b'ZZ', 17) == 'ZZ-response'
@@ -59,7 +60,7 @@ def test_post_redirect_is_an_uncertain_write(monkeypatch, code):
             return response
     original = urllib.request.build_opener
     monkeypatch.setattr(g.urllib.request, 'build_opener',
-                        lambda handler: original(handler, SyntheticHTTPS()))
+                        lambda *handlers: original(*handlers, SyntheticHTTPS()))
     monkeypatch.setattr(g, '_pace', lambda: None)
     with pytest.raises(g.UncertainWrite):
         g.execute('POST', 'document_add', 'https://ZZ-origin.invalid/api/ZZ', 'ZZ-synthetic-token',
@@ -77,8 +78,44 @@ def test_get_redirect_stays_a_certain_api_error(monkeypatch, code):
             return response
     original = urllib.request.build_opener
     monkeypatch.setattr(g.urllib.request, 'build_opener',
-                        lambda handler: original(handler, SyntheticHTTPS()))
+                        lambda *handlers: original(*handlers, SyntheticHTTPS()))
     monkeypatch.setattr(g, '_pace', lambda: None)
     with pytest.raises(g.ApiError) as error:
         g.execute('GET', 'profile', 'https://ZZ-origin.invalid/api/ZZ', 'ZZ-synthetic-token')
     assert not isinstance(error.value, g.UncertainWrite)
+
+
+def test_answer_from_another_url_is_refused(monkeypatch):
+    """The response URL identity is asserted, so a handler cannot reroute an
+    allowlisted call even without a redirect status."""
+    class Opener:
+        def __init__(self, answered): self.answered = answered
+        def open(self, req, data=None, timeout=None):
+            return _Answer(self.answered)
+    class _Answer:
+        def __init__(self, url):
+            self._url = url; self.headers = {}
+        def geturl(self): return self._url
+        def read(self): return b'{}'
+        def __enter__(self): return self
+        def __exit__(self, *exc): return False
+    monkeypatch.setattr(g, '_pace', lambda: None)
+    monkeypatch.setattr(g, 'transport_open', lambda req, data=None, timeout=60: Opener('https://ZZ-other.invalid/api/ZZ').open(req))
+    with pytest.raises(g.ApiError):
+        g.execute('GET', 'profile', 'https://ZZ-origin.invalid/api/ZZ', 'ZZ-synthetic-token')
+    with pytest.raises(g.UncertainWrite):
+        g.execute('POST', 'document_add', 'https://ZZ-origin.invalid/api/ZZ', 'ZZ-synthetic-token', {'title': 'ZZ'})
+
+
+def test_opener_carries_an_empty_proxy_map_and_no_redirect(monkeypatch):
+    captured = {}
+    class Opener:
+        def open(self, req, data=None, timeout=None): return 'ZZ-response'
+    def build(*handlers):
+        captured['handlers'] = handlers
+        return Opener()
+    monkeypatch.setattr(g.urllib.request, 'build_opener', build)
+    assert g.transport_open('ZZ-request', b'ZZ', 5) == 'ZZ-response'
+    assert g.NoRedirect in captured['handlers']
+    proxies = [h for h in captured['handlers'] if isinstance(h, urllib.request.ProxyHandler)]
+    assert proxies and proxies[0].proxies == {}
