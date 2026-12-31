@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v4, pinned
         with:
-          fetch-depth: 0  # the exact legacy engine revision must be available
+          fetch-depth: 0  # the descriptor's engine revision must be available to compare the Dockerfile
       - name: Require the legacy build context before publishing
         run: |
           set -euo pipefail
