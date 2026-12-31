@@ -309,8 +309,9 @@ def rate_restore(status):
             _RATE[k] = float(v)
         else:
             _RATE[k] = None
-    # Pace at the window's own rate from the first call, not at the default
-    # interval until the first response headers arrive.
+    # Use the window's own rate as the pacing interval instead of the default.
+    # The first call still goes out at once (`last` starts at 0.0); the interval
+    # applies before every call after it.
     if _RATE["limit"] and _RATE["window"] and _RATE["limit"] > 0:
         _RATE["min_interval"] = max(_RATE["window"] / _RATE["limit"], 1.0)
     if _RATE["remaining"] is not None and _RATE["remaining"] <= 0 and _RATE["reset_at"]:

@@ -29,6 +29,13 @@ This change makes the budget a first-class, persisted fact.
   the future and `remaining` is smaller than the conservative estimate for this
   manifest, the run stops with exit 7 and prints when the window resets. A
   refusal costs no request, so it can be retried freely after that time.
+- **A restored window also sets the pace.** The interval derived from the
+  recorded `window / limit` replaces the default before the second request, so a
+  run that starts inside a partly spent window does not open at full speed.
+- **A bare remaining count is recorded too.** A response can carry
+  `X-API-Rate-Remaining` with no window header; the count is stored, and no
+  cooldown is invented for it, so the next run knows what is left without being
+  told to wait for a window nobody observed.
 - **Pacing carries jitter.** The interval derived from
   `window / limit` now gets up to 20% of jitter on top, so a retry or a second
   job does not line up on the same second.

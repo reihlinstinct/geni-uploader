@@ -223,7 +223,7 @@ def test_429_without_rate_headers_still_records_a_cooldown(monkeypatch, tmp_path
 
 
 def test_restore_paces_at_the_recorded_rate():
-    """A restored window paces from the first call, not at the default interval."""
+    """A restored window sets the pacing interval instead of the default one."""
     g.rate_restore({"rate": {"limit": 10, "window": 60, "remaining": 8,
                              "reset_at": None}})
     assert g._RATE["min_interval"] == pytest.approx(6.0)
