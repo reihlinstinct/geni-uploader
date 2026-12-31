@@ -29,6 +29,13 @@ This change makes the budget a first-class, persisted fact.
   the future and `remaining` is smaller than the conservative estimate for this
   manifest, the run stops with exit 7 and prints when the window resets. A
   refusal costs no request, so it can be retried freely after that time.
+- **A restored window also sets the pace.** The interval derived from the
+  recorded `window / limit` replaces the default before the second request, so a
+  run that starts inside a partly spent window does not open at full speed.
+- **A bare remaining count is recorded too.** A response can carry
+  `X-API-Rate-Remaining` with no window header; the count is stored, and no
+  cooldown is invented for it, so the next run knows what is left without being
+  told to wait for a window nobody observed.
 - **Pacing carries jitter.** The interval derived from
   `window / limit` now gets up to 20% of jitter on top, so a retry or a second
   job does not line up on the same second.
@@ -60,9 +67,12 @@ after a deployment approval is not.
 ## Testing
 
 `tests/test_rate_budget.py` covers the estimator, the refusal, the round trip
-through the status file, jitter bounds, the `Retry-After` preference, the
-stop-on-throttle rule, the skipped empty-kind listing, the single identity GET
-per target, the 429 round trip when the response carries no rate headers, the
-skipped-versus-used pair that warns only when a kind that has sources is
-missing its listing, and exit 7 through `main` when the budget refuses the run.
-No test makes a Geni request.
+through the status file, a partly spent window, jitter bounds, the `Retry-After`
+preference, the stop-on-throttle rule, the skipped empty-kind listing, the
+single identity GET per target, the 429 round trip when the response carries no
+rate headers, the skipped-versus-used pair that warns only when a kind that has
+sources is missing its listing, pacing restored from a recorded window, a bare
+zero remaining recorded without inventing a cooldown, the remaining count
+recorded when the window header is absent, and exit 7 through `main` when the
+budget refuses the run. No test makes a Geni request.
+

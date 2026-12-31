@@ -276,9 +276,11 @@ def _update_rate(headers):
             _RATE["min_interval"] = max(float(win) / float(lim), 1.0)
             _RATE["limit"] = int(float(lim))
             _RATE["window"] = float(win)
-        if rem is not None and win:
+        if rem is not None:
+            # The remaining count is worth recording on its own: a response can
+            # carry it without the window header.
             _RATE["remaining"] = int(float(rem))
-            if int(float(rem)) <= 0:
+            if int(float(rem)) <= 0 and win:
                 _RATE["retry_after"] = time.time() + float(win)
         if win:
             # The window cannot end later than now + window, so this is a safe
@@ -307,6 +309,11 @@ def rate_restore(status):
             _RATE[k] = float(v)
         else:
             _RATE[k] = None
+    # Use the window's own rate as the pacing interval instead of the default.
+    # The first call still goes out at once (`last` starts at 0.0); the interval
+    # applies before every call after it.
+    if _RATE["limit"] and _RATE["window"] and _RATE["limit"] > 0:
+        _RATE["min_interval"] = max(_RATE["window"] / _RATE["limit"], 1.0)
     if _RATE["remaining"] is not None and _RATE["remaining"] <= 0 and _RATE["reset_at"]:
         _RATE["retry_after"] = max(_RATE["retry_after"], float(_RATE["reset_at"]))
 
@@ -334,7 +341,10 @@ def estimate_calls(m):
     """Conservative count of Geni requests this manifest can spend."""
     calls = 0
     for t in m.get("targets") or []:
-        calls += 2  # profile, plus the guid fallback
+        # One identity GET per target per run (verify_profile_cached), plus a
+        # guid fallback that a cached verification usually does not need. The
+        # count stays at two so the estimate errs high.
+        calls += 2
         for kind in ("documents", "photos"):
             items = t.get(kind) or []
             if items:
